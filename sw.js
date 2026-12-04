@@ -18,7 +18,8 @@
 // pergunta a cada aba aberta se ela sabe se atualizar sozinha; quem não responder é
 // recarregado por fora (v6). Quem responder cuida do próprio reload — e só a página sabe
 // esperar a gravação pendente terminar e não atropelar um formulário sendo preenchido.
-const CACHE = 'ohubimob-campo-v34';  // v34: manifesto: cor de tema escura (a faixa de navegação do Android no app instalado usa essa cor, fixa, e ficava clara no tema escuro) e fundo da abertura igual ao do ícone (2026-11-25)
+const CACHE = 'ohubimob-campo-v38';  // v38: ficha de parceria entre corretores (2026-12-04)
+// v35: importar pede confirmação (e oferece exportar antes) quando o aparelho já tem dado do corretor (2026-11-26)
 // v33: títulos e negritos em peso 600 (2026-11-24)
 // v32: visual Leve em petróleo claro, ícone e atalhos novos (2026-11-24)
 // v31: armazenamento persistente pedido na primeira gravação; telefone de teste só no exemplo (revisão de 2026-11-24)

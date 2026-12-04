@@ -1127,6 +1127,10 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
       <button class="btn btn--primary btn--block" style="margin-bottom:var(--s3)" onclick="openForm('imovel')">
         <svg class="ic" aria-hidden="true"><use href="#i-somar"/></svg>Novo imóvel
       </button>
+      <button class="btn btn--sm btn--ghost btn--block" style="margin:calc(-1 * var(--s2)) 0 var(--s3)" onclick="abrirImportarFicha()">
+        <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Importar ficha de parceiro
+      </button>
+      <input type="file" id="ficha-file" accept=".json,application/json" hidden onchange="onFichaArquivo(event)">
       <label class="search">
         <svg class="ic" aria-hidden="true"><use href="#i-busca"/></svg>
         <input id="vi-search" placeholder="Ex.: casa 3 quartos até 1 milhão" oninput="renderVI()" aria-label="Buscar imóvel pelo código, nome ou do jeito que o cliente fala" autocomplete="off">
@@ -1241,7 +1245,7 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
             <svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>
           </button>
           <div style="font-weight:600;font-size:var(--t-sm)">Toque pra fotografar</div>
-          <div class="muted" style="margin-top:var(--s2)">a foto é real (câmera do aparelho); o texto extraído por OCR nesta versão é <b>simulado</b></div>
+          <div class="muted" style="margin-top:var(--s2)">a foto é real (câmera do aparelho); o texto que aparece junto dela é um <b>exemplo</b>: o app ainda não lê o que está escrito na foto</div>
           <input type="file" id="cam-input" accept="image/*" capture="environment" hidden onchange="onCameraCapture(event)">
           <div style="text-align:left;margin-top:var(--s3)">
             <div class="field"><label for="cam-doc-nome">Nome do arquivo</label><input id="cam-doc-nome" placeholder="Ex.: RG do cliente" value="Arquivo digitalizado"></div>
@@ -1759,7 +1763,10 @@ const SCHEMA_MIGRATIONS = [
   `ALTER TABLE imovel ADD COLUMN video_url TEXT`,
   `ALTER TABLE imovel ADD COLUMN tour_url TEXT`,
   // Rodada 53 — o que o lead procura, em texto (núcleo: gravarInteresse)
-  `ALTER TABLE lead ADD COLUMN busca_interesse TEXT`
+  `ALTER TABLE lead ADD COLUMN busca_interesse TEXT`,
+  // 2026-12-04 (plano de oportunidades S02) — imóvel que veio da ficha de um parceiro: quem
+  // captou, o CRECI, o percentual e a regra, em JSON (vazio no imóvel da própria carteira)
+  `ALTER TABLE imovel ADD COLUMN parceria TEXT`
 ];
 function runMigrations() {
   SCHEMA_MIGRATIONS.forEach(sql => { try { db.run(sql); } catch (e) { /* coluna já existe — ok */ } });
@@ -1768,9 +1775,9 @@ function runMigrations() {
 
 const STAGE_LABELS = { novo: 'Novo', contato: 'Contato', visita: 'Visita', proposta: 'Proposta', fechado: 'Fechado', descartado: 'Descartado' };
 const OCR_SIMULADO = [
-  '(OCR simulado) texto ilustrativo — este POC ainda não roda OCR de verdade sobre a foto',
-  '(OCR simulado) documento capturado em campo — conectar um motor de OCR real é próxima etapa',
-  '(OCR simulado) nome e número não lidos de verdade nesta versão — campo pronto pra OCR real depois'
+  'Exemplo de texto lido da foto. O app ainda não lê o que está escrito nela.',
+  'Exemplo de texto lido do documento. O app ainda não lê o que está escrito na foto.',
+  'Exemplo de nome e número lidos. O app ainda não lê o que está escrito na foto.'
 ];
 const CORRETOR_NOME = 'Rafael';
 
@@ -3503,32 +3510,52 @@ function importDb(evt) {
     if (String.fromCharCode(...bytes.slice(0, 15)) !== 'SQLite format 3') {
       showToastErr('Esse arquivo não é um backup exportado pelo app (.zip ou .sqlite).'); evt.target.value = ''; return;
     }
+    evt.target.value = '';  // o arquivo já foi lido; escolher o mesmo de novo tem de disparar outra vez
+    const contar = () => ({ im: q("SELECT COUNT(*) n FROM imovel WHERE codigo NOT LIKE 'MK-%'")[0].n, ld: q('SELECT COUNT(*) n FROM lead')[0].n });
+    const resumo = c => plural(c.im, 'imóvel', 'imóveis') + ' e ' + plural(c.ld, 'lead', 'leads');
     const anterior = db;
+    let novo, aqui, vem;
     try {
-      db = new SQL.Database(bytes);
+      aqui = contar();
+      db = novo = new SQL.Database(bytes);
       runMigrations();  // export antigo (antes das colunas novas) precisa das mesmas migrações do boot
       q('SELECT id FROM imovel LIMIT 1'); q('SELECT id FROM lead LIMIT 1');  // confere que é um banco deste app
+      vem = contar();
     } catch (e) {
       db = anterior;
-      showToastErr('Não consegui importar: ' + (e && e.message ? e.message : e)); evt.target.value = ''; return;
+      showToastErr('Não consegui importar: ' + (e && e.message ? e.message : e)); return;
     }
-    // A mídia do banco anterior sai junto com ele; a do backup entra. Numa transação só: se
-    // falhar (aparelho cheio), nada muda e o banco anterior volta.
-    try { await midiaSubstituirTudo(midia); }
-    catch (e) {
-      db = anterior;
-      showToastErr('Não consegui gravar as fotos do backup no aparelho: ' + (e && (e.name || e.message) || e)); evt.target.value = ''; return;
-    }
-    midiaEsquecerTudo();
-    midia.forEach(([ref, b]) => midiaUrls.set(ref, URL.createObjectURL(b)));
-    if (tirarMidiaDoBanco()) { try { db.run('VACUUM'); } catch (e) { /* só espaço */ } }  // .sqlite antigo traz a foto dentro do banco
-    limparMarcasPorId();
-    persist(); persistNow();
-    renderAll();
-    colapsarPilha();
-    agendarSyncPush(1000);
-    evt.target.value = '';
-    showToast(midia.length ? 'Backup importado: banco e ' + plural(midia.length, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Banco importado.');
+    db = anterior;  // o banco do aparelho só sai depois da confirmação
+    const aplicar = async () => {
+      // Já, e não depois de gravar: a folha da confirmação acabou de fechar e o "voltar" dela
+      // ainda está a caminho; colapsar a pilha mais tarde somava os dois e saía do app.
+      colapsarPilha();
+      db = novo;
+      // A mídia do banco anterior sai junto com ele; a do backup entra. Numa transação só: se
+      // falhar (aparelho cheio), nada muda e o banco anterior volta.
+      try { await midiaSubstituirTudo(midia); }
+      catch (e) {
+        db = anterior;
+        showToastErr('Não consegui gravar as fotos do backup no aparelho: ' + (e && (e.name || e.message) || e)); return;
+      }
+      midiaEsquecerTudo();
+      midia.forEach(([ref, b]) => midiaUrls.set(ref, URL.createObjectURL(b)));
+      if (tirarMidiaDoBanco()) { try { db.run('VACUUM'); } catch (e) { /* só espaço */ } }  // .sqlite antigo traz a foto dentro do banco
+      limparMarcasPorId();
+      persist(); persistNow();
+      renderAll();
+      agendarSyncPush(1000);
+      showToast(midia.length ? 'Backup importado: banco e ' + plural(midia.length, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Banco importado.');
+    };
+    // Importar troca tudo, sem mesclar (revisão de 2026-11-24). Só não pergunta quando o aparelho
+    // ainda está só com os dados de exemplo: aí não há nada do corretor a perder.
+    let temDados = true;
+    try { temDados = !!localStorage.getItem('dados:alterado'); } catch (e) { /* na dúvida, pergunta */ }
+    if (!temDados) return aplicar();
+    confirmar('Substituir os dados deste aparelho?',
+      'O backup tem ' + resumo(vem) + '. Ele entra no lugar do que está aqui (' + resumo(aqui) +
+      ', com notas, agenda, fotos e arquivos): nada é mesclado, e não dá pra desfazer.',
+      'Substituir', aplicar, { exportar: true });
   };
   reader.readAsArrayBuffer(file);
 }
@@ -3567,6 +3594,368 @@ async function compartilharImovel(id, mode) {
   } else {
     window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
   }
+}
+// ---------- relatório ao proprietário ----------
+// Plano de oportunidades de 2026-12-03 (S01): o proprietário vê o trabalho do período (visitas,
+// como terminaram, o que os compradores acharam) sem nome nem contato de quem visitou. O corretor
+// lê a prévia e escolhe mandar. A objeção é texto livre: nome, telefone e e-mail saem por filtro.
+const VISITA_NAO_ACONTECEU = ['Cancelada', 'Não compareceu'];
+function visitaNaoAconteceu(v) { return VISITA_NAO_ACONTECEU.includes(v.desfecho) || ['cancelada', 'nao_compareceu'].includes(v.status); }
+function escRegex(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function semDadoPessoal(texto) {
+  let t = String(texto || '').trim();
+  if (!t) return '';
+  t = t.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[…]').replace(/\+?\(?\d[\d\s().\/-]{6,}\d/g, (m, pos, s) => {
+    const n = m.replace(/\D/g, '').length;   // telefone tem de 8 a 13 dígitos; valor em reais não sai
+    return n >= 8 && n <= 13 && !/R\$\s*$/.test(s.slice(0, pos)) ? '[…]' : m;
+  });
+  const partes = new Set();
+  const somar = sql => { try { q(sql).forEach(r => String(r.nome || '').split(/[\s,.;]+/).forEach(p => { if (p.length >= 3) { partes.add(p); partes.add(semAcento(p)); } })); } catch (e) { /* tabela ausente */ } };
+  somar('SELECT nome FROM lead'); somar('SELECT nome FROM cliente'); somar('SELECT nome FROM agenda_pessoa');
+  [...partes].sort((a, b) => b.length - a.length).forEach(p => {
+    t = t.replace(new RegExp('(^|[^\\p{L}])' + escRegex(p) + '(?=[^\\p{L}]|$)', 'giu'), '$1[…]');
+  });
+  return t.replace(/\s{2,}/g, ' ').trim();
+}
+function relatorioProprietario(id, dias) {
+  dias = dias || 7;
+  const im = q('SELECT * FROM imovel WHERE id=?', [id])[0];
+  if (!im || ehAmostraMercado(im)) return null;
+  const ini = todayISO(-(dias - 1)), fim = todayISO(0);
+  const entre = (a, b) => q(`SELECT data, hora, status, fim, desfecho, objecao FROM visita
+    WHERE imovel_id=? AND data BETWEEN ? AND ? ORDER BY data, hora`, [id, a, b]);
+  const aconteceu = v => !!v.fim && !visitaNaoAconteceu(v);
+  const periodo = entre(ini, fim);
+  const feitas = periodo.filter(aconteceu).map(v => ({
+    data: v.data,
+    // só o vocabulário fechado do encerramento; texto livre de cancelamento não sai
+    desfecho: DESFECHOS.some(d => d.k === v.desfecho) ? v.desfecho : 'Visita encerrada',
+    objecao: semDadoPessoal(v.objecao) }));
+  const contagem = {};
+  feitas.forEach(v => { if (!v.objecao) return; const k = v.objecao.toLowerCase(); contagem[k] = contagem[k] || { t: v.objecao, n: 0 }; contagem[k].n++; });
+  const temp = { quente: 0, morno: 0, frio: 0, outros: 0 };
+  q(`SELECT classificacao FROM lead WHERE imovel_id=? AND COALESCE(estagio,'') <> 'descartado'`, [id])
+    .forEach(l => { temp[temp[l.classificacao] !== undefined && l.classificacao !== 'outros' ? l.classificacao : 'outros']++; });
+  return {
+    im, dias, ini, fim, feitas,
+    naoAconteceram: periodo.filter(v => (v.fim || visitaNaoAconteceu(v)) && !aconteceu(v)).length,
+    anteriores: entre(todayISO(-(2 * dias - 1)), todayISO(-dias)).filter(aconteceu).length,
+    marcadas: q(`SELECT COUNT(*) n FROM visita WHERE imovel_id=? AND data > ? AND fim IS NULL
+      AND COALESCE(status,'') NOT IN ('cancelada','nao_compareceu')`, [id, fim])[0].n,
+    objecoes: Object.values(contagem).sort((a, b) => b.n - a.n),
+    temperatura: temp
+  };
+}
+function textoRelatorioProprietario(r, nota) {
+  if (!r) return '';
+  const t = r.temperatura, notaLimpa = semDadoPessoal(nota);
+  const comp = r.anteriores === r.feitas.length ? 'igual ao período anterior'
+    : `${r.feitas.length > r.anteriores ? 'mais' : 'menos'} que no período anterior (${r.anteriores})`;
+  const linhas = [
+    `Relatório do imóvel — ${nomeImovel(r.im)}`,
+    `${fmtDataCurta(r.ini)} a ${fmtDataCurta(r.fim)} (${plural(r.dias, 'dia', 'dias')})`, '',
+    `Visitas feitas: ${r.feitas.length}, ${comp}`,
+    ...r.feitas.map(v => `• ${fmtDataCurta(v.data)} — ${v.desfecho}${v.objecao ? '. O que pesou: ' + v.objecao : ''}`)
+  ];
+  if (r.naoAconteceram) linhas.push(`Visitas que não aconteceram (cancelada ou não compareceu): ${r.naoAconteceram}`);
+  linhas.push(`Visitas já marcadas para os próximos dias: ${r.marcadas}`);
+  const rep = r.objecoes.filter(o => o.n > 1);
+  if (rep.length) linhas.push('', 'O que mais apareceu nas visitas: ' + rep.map(o => `${o.t} (${o.n}x)`).join('; '));
+  linhas.push('', `Interessados neste imóvel: ${plural(t.quente, 'quente', 'quentes')}, ${plural(t.morno, 'morno', 'mornos')}, ${plural(t.frio, 'frio', 'frios')}` +
+    (t.outros ? `, ${t.outros} ainda sem classificação` : ''));
+  if (notaLimpa) linhas.push('', 'Próximo passo: ' + notaLimpa);
+  linhas.push('', assinatura(), 'Relatório do trabalho de corretagem. Não traz nome nem contato de quem visitou.');
+  return linhas.join('\n');
+}
+function htmlRelatorioProprietario(r, nota) {
+  const texto = textoRelatorioProprietario(r, nota);
+  const [titulo, ...resto] = texto.split('\n');
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(titulo)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#1c2126}
+h1{font-size:20px;margin:0 0 8px}p{margin:0;min-height:1em;white-space:pre-wrap}footer{margin-top:24px;color:#5b6570;font-size:14px}</style></head>
+<body><h1>${esc(titulo)}</h1>${resto.map(l => `<p>${esc(l)}</p>`).join('')}</body></html>`;
+}
+function relatorioProprietarioSheet(id, dias) {
+  const r = relatorioProprietario(id, dias || 7);
+  if (!r) return showToastErr('Relatório só para imóvel da carteira.');
+  window.__rp = { id, dias: r.dias };
+  const nota = window.__rpNota && window.__rpNota.id === id ? window.__rpNota.t : '';
+  openSheet(`
+    <h2 class="sheet__title" id="sheet-title">Relatório do proprietário</h2>
+    <p class="muted" style="margin:0 0 var(--s2)">${esc(nomeImovel(r.im))}. Sai sem nome nem contato de quem visitou. Leia antes de mandar.</p>
+    <div class="chip-row" id="rp-periodo">
+      ${[7, 14, 30].map(d => `<button type="button" class="chip${d === r.dias ? ' on' : ''}" data-d="${d}" onclick="relatorioProprietarioSheet(${id}, ${d})">${d} dias</button>`).join('')}
+    </div>
+    <div class="field"><label for="rp-nota">Próximo passo (opcional)</label>
+      <textarea id="rp-nota" rows="2" placeholder="Ex.: sugerir rever o preço do condomínio" oninput="atualizarPreviaRelatorio()">${esc(nota)}</textarea></div>
+    <pre id="rp-previa" class="card" style="white-space:pre-wrap;font:inherit;font-size:var(--t-sm);margin:var(--s2) 0 0"></pre>
+    <div class="btn-row" style="margin-top:var(--s3)">
+      <button class="btn btn--ok btn--grow" onclick="enviarRelatorioProprietario('share')">${ico('compartilhar')}Mandar</button>
+      <button class="btn btn--grow" onclick="enviarRelatorioProprietario('copy')">${ico('copiar')}Copiar</button>
+    </div>
+    <button class="btn btn--block" style="margin-top:var(--s2)" onclick="enviarRelatorioProprietario('pagina')">${ico('download')}Baixar como página</button>
+    <button class="btn btn--block" style="margin-top:var(--s2)" onclick="openDetail('imovel', ${id})">${ico('voltar')}Voltar ao imóvel</button>`, { foco: false });
+  atualizarPreviaRelatorio();
+}
+function atualizarPreviaRelatorio() {
+  const s = window.__rp; if (!s) return;
+  const nota = val('rp-nota');
+  window.__rpNota = { id: s.id, t: nota };
+  const el = document.getElementById('rp-previa');
+  if (el) el.textContent = textoRelatorioProprietario(relatorioProprietario(s.id, s.dias), nota);
+}
+async function enviarRelatorioProprietario(modo) {
+  const s = window.__rp; if (!s) return;
+  const r = relatorioProprietario(s.id, s.dias), nota = val('rp-nota');
+  const texto = textoRelatorioProprietario(r, nota);
+  if (modo === 'copy') {
+    try { await navigator.clipboard.writeText(texto); showToast('Relatório copiado.'); }
+    catch (e) { showToastErr('Não consegui copiar automaticamente neste navegador.'); }
+    return;
+  }
+  if (modo === 'pagina') {
+    const nome = 'relatorio-' + String(r.im.codigo || r.im.id).replace(/[^\w-]+/g, '') + '-' + r.fim + '.html';
+    return baixarArquivo(new Blob([htmlRelatorioProprietario(r, nota)], { type: 'text/html' }), nome);
+  }
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Relatório do imóvel', text: texto }); } catch (e) { /* usuário cancelou */ }
+  } else {
+    window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
+  }
+}
+// ---------- ficha de parceria ----------
+// Plano de oportunidades 2026-12-03 (S02), degrau manual da rede: o captador manda a ficha do
+// imóvel para um corretor parceiro sem nome, telefone nem endereço exato do proprietário. O
+// parceiro importa, e o imóvel entra no Portfólio dele com o selo "Parceria" e aparece na busca.
+// Sem servidor: a ficha é um arquivo .json que vai pelo WhatsApp. Só sai por lista branca de
+// campos, e uma trava final confere o texto antes de gerar o arquivo.
+const FICHA_FORMATO = 'ohubimob-ficha-parceria';
+const FICHA_FATOS_NUM = ['area_util', 'area_total', 'quartos', 'suites', 'banheiros', 'vagas', 'condominio', 'iptu'];
+const FICHA_FATOS_TXT = ['andar', 'posicao_sol'];
+const FICHA_MAX_FOTOS = 8;
+function regraParceria(pct) {
+  return `Parceria imóvel a imóvel entre corretores com CRECI ativo. O captador tem a autorização de venda do proprietário. ` +
+    `Na venda, a comissão se divide ${pct}% para o captador e ${100 - pct}% para quem trouxe o comprador, salvo acordo escrito diferente. ` +
+    `O contato com o proprietário é só pelo captador. O comprador é de quem o trouxe. ` +
+    `Não anunciar este imóvel publicamente nem repassar a ficha sem o ok do captador.`;
+}
+function parceriaDe(im) { try { return im && im.parceria ? JSON.parse(im.parceria) : null; } catch (e) { return null; } }
+function ehParceria(im) { return !!parceriaDe(im); }
+function tituloFicha(im) {
+  const qts = im.quartos ? `${im.quartos} ${Number(im.quartos) === 1 ? 'quarto' : 'quartos'}` : '';
+  return [[im.tipo || 'Imóvel', im.bairro ? 'em ' + im.bairro : ''].filter(Boolean).join(' '), qts].filter(Boolean).join(', ');
+}
+// o texto do anúncio pode citar a rua: o que está nos campos de endereço sai, além de nome, telefone e e-mail
+function semEnderecoExato(texto, im) {
+  let t = semDadoPessoal(texto);
+  [im.endereco, im.complemento, im.cep].filter(v => v && String(v).trim().length >= 4)
+    .forEach(v => { t = t.replace(new RegExp(escRegex(String(v).trim()), 'gi'), '[…]'); });
+  if (im.cep) { const d = String(im.cep).replace(/\D/g, ''); if (d.length === 8) t = t.replace(new RegExp(d.slice(0, 5) + '-?' + d.slice(5), 'g'), '[…]'); }
+  return t;
+}
+function fichaParceriaBase(id, pct) {
+  const im = q('SELECT * FROM imovel WHERE id=?', [id])[0];
+  if (!im || ehAmostraMercado(im) || ehParceria(im)) return null;
+  pct = Math.max(0, Math.min(100, Math.round(Number(pct == null ? 50 : pct))));
+  const dentro = {};
+  FICHA_FATOS_NUM.forEach(k => { if (im[k] != null && im[k] !== '' && isFinite(Number(im[k]))) dentro[k] = Number(im[k]); });
+  FICHA_FATOS_TXT.forEach(k => { if (im[k]) dentro[k] = semDadoPessoal(im[k]); });
+  const https = u => /^https:\/\//i.test(String(u || '')) ? String(u) : '';
+  const arred = v => v == null || !isFinite(Number(v)) ? null : Math.round(Number(v) * 100) / 100;  // ~1 km
+  return {
+    formato: FICHA_FORMATO, versao: 1, gerada_em: agoraISO(),
+    captador: { nome: nomeCompletoCorretor(), creci: cfg('creci'), telefone: cfg('telefone') || '' },
+    percentual_captador: pct,
+    regra: regraParceria(pct),
+    imovel: Object.assign({
+      codigo: String(im.codigo || 'ID' + im.id).replace(/[^\w-]+/g, '').slice(0, 20),
+      titulo: tituloFicha(im), tipo: im.tipo || '', valor: im.valor == null ? null : Number(im.valor),
+      bairro: im.bairro || '', cidade: im.cidade || '', uf: im.uf || ''
+    }, dentro, {
+      descricao: semEnderecoExato(im.descricao, im), video_url: https(im.video_url), tour_url: https(im.tour_url),
+      lat: arred(im.lat), lng: arred(im.lng), fotos: []
+    })
+  };
+}
+// Trava final, no molde da do make-demo.py: devolve o que sobrou de dado do proprietário
+function vazamentosFicha(ficha, im) {
+  const achados = [], im2 = Object.assign({}, ficha.imovel, { fotos: undefined });
+  // bairro, cidade e tipo são lugar público: um sobrenome igual ao bairro não pode travar a ficha
+  const textos = ['descricao', 'andar', 'posicao_sol'].map(k => im2[k]).filter(Boolean).map(String);
+  textos.forEach(t => { if (semDadoPessoal(t) !== t.replace(/\s{2,}/g, ' ').trim()) achados.push('nome, telefone ou e-mail em "' + t.slice(0, 40) + '"'); });
+  const tudo = JSON.stringify(im2).toLowerCase();
+  [['endereço', im.endereco], ['complemento', im.complemento]].forEach(([r, v]) => { if (v && String(v).trim().length >= 4 && tudo.includes(String(v).trim().toLowerCase())) achados.push(r); });
+  const cep = String(im.cep || '').replace(/\D/g, '');
+  if (cep.length === 8 && tudo.replace(/\D/g, '').includes(cep)) achados.push('CEP');
+  ['estrategia', 'chaves', 'probabilidade', 'prioridade', 'autorizacao_em', 'numero', 'endereco', 'cep', 'complemento'].forEach(k => { if (k in im2) achados.push('campo ' + k); });
+  return achados;
+}
+async function montarFichaParceria(id, pct, comFotos) {
+  const f = fichaParceriaBase(id, pct); if (!f) return null;
+  if (comFotos) {
+    const im = q('SELECT imagem_base64 FROM imovel WHERE id=?', [id])[0] || {};
+    const refs = [im.imagem_base64].concat(q('SELECT imagem_base64 FROM imovel_foto WHERE imovel_id=? ORDER BY id', [id]).map(r => r.imagem_base64)).filter(Boolean);
+    for (const r of refs.slice(0, FICHA_MAX_FOTOS)) {
+      const u = ehRefMidia(r) ? await refParaDataUrl(r) : r;
+      if (u && /^data:image\/(jpeg|png|webp);base64,/.test(u)) f.imovel.fotos.push(u);
+    }
+  }
+  return f;
+}
+function textoPreviaFicha(f) {
+  const i = f.imovel, fatos = FATOS.filter(x => i[x[0]] != null && i[x[0]] !== '').map(x => x[1] + ': ' + valorFato(i, x));
+  return [i.titulo, fmtBRL(i.valor), [i.bairro, i.cidade, i.uf].filter(Boolean).join(', '), fatos.join(' · '),
+    i.descricao ? '\n' + i.descricao : '', i.lat != null ? '\nPosição aproximada (cerca de 1 km)' : '',
+    `\nCaptador: ${f.captador.nome} · CRECI ${f.captador.creci}${f.captador.telefone ? ' · ' + f.captador.telefone : ''}`,
+    `Divisão: ${f.percentual_captador}% captador / ${100 - f.percentual_captador}% quem vender`].filter(Boolean).join('\n');
+}
+function fichaParceriaSheet(id, pct) {
+  const im = q('SELECT * FROM imovel WHERE id=?', [id])[0]; if (!im) return;
+  if (ehAmostraMercado(im) || ehParceria(im)) return showToastErr('Ficha de parceria só para imóvel que você captou.');
+  pct = pct == null ? (window.__fp && window.__fp.id === id ? window.__fp.pct : 50) : pct;
+  const fotosEl = document.getElementById('fp-fotos'), comFotos = fotosEl ? fotosEl.checked : true;
+  window.__fp = { id, pct };
+  const falta = [];
+  if (!cfg('creci')) falta.push(`<div class="card card--accent"><b>Seu CRECI não está no perfil.</b>
+      <p class="muted" style="margin:var(--s1) 0 0">Parceria é entre corretores com CRECI ativo: o parceiro precisa ver o seu.</p>
+      <button class="btn btn--block" style="margin-top:var(--s3)" onclick="closeSheet();go('mais')">${ico('pessoa')}Preencher o perfil</button></div>`);
+  if (!im.autorizacao_em) falta.push(`<div class="card card--accent"><b>Sem autorização de venda registrada.</b>
+      <p class="muted" style="margin:var(--s1) 0 0">Só passe o imóvel a um parceiro se a autorização do proprietário permitir parceria (Lei 6.530/1978, art. 20).</p>
+      <button class="btn btn--block" style="margin-top:var(--s3)" onclick="registrarAutorizacao(${id}, 'parceria')">${ico('check')}Tenho a autorização: registrar</button></div>`);
+  const f = fichaParceriaBase(id, pct);
+  const nFotos = (im.imagem_base64 ? 1 : 0) + q('SELECT COUNT(*) n FROM imovel_foto WHERE imovel_id=?', [id])[0].n;
+  openSheet(`
+    <h2 class="sheet__title" id="sheet-title">Ficha para parceiro</h2>
+    <p class="muted" style="margin:0 0 var(--s2)">${esc(nomeImovel(im))}. Vai sem nome, telefone nem endereço exato do proprietário. Leia antes de mandar.</p>
+    ${falta.join('')}
+    <div class="eyebrow" style="color:var(--text-3)">Sua parte, como captador</div>
+    <div class="chip-row" id="fp-pct">
+      ${[40, 50, 60].map(p => `<button type="button" class="chip${p === f.percentual_captador ? ' on' : ''}" data-p="${p}" onclick="fichaParceriaSheet(${id}, ${p})">${p}%</button>`).join('')}
+    </div>
+    ${nFotos ? `<label class="row" style="gap:var(--s2);margin:var(--s2) 0"><input type="checkbox" id="fp-fotos" ${comFotos ? 'checked' : ''}> Levar ${plural(Math.min(nFotos, FICHA_MAX_FOTOS), 'foto', 'fotos')} <span class="muted">(confira se alguma mostra o número da casa)</span></label>` : ''}
+    <pre id="fp-previa" class="card" style="white-space:pre-wrap;font:inherit;font-size:var(--t-sm);margin:var(--s2) 0 0">${esc(textoPreviaFicha(f))}</pre>
+    <p class="muted" style="font-size:var(--t-sm);margin:var(--s2) 0 0">${esc(f.regra)}</p>
+    <button class="btn btn--ok btn--block" style="margin-top:var(--s3)" ${falta.length ? 'disabled' : ''} onclick="enviarFichaParceria()">${ico('compartilhar')}Mandar a ficha</button>
+    <button class="btn btn--block" style="margin-top:var(--s2)" onclick="openDetail('imovel', ${id})">${ico('voltar')}Voltar ao imóvel</button>`, { foco: false });
+}
+async function enviarFichaParceria() {
+  const s = window.__fp; if (!s) return;
+  const im = q('SELECT * FROM imovel WHERE id=?', [s.id])[0]; if (!im) return;
+  if (!im.autorizacao_em || !cfg('creci')) return fichaParceriaSheet(s.id, s.pct);
+  const fotosEl = document.getElementById('fp-fotos');
+  const f = await montarFichaParceria(s.id, s.pct, fotosEl ? fotosEl.checked : false);
+  const vaz = vazamentosFicha(f, im);
+  if (vaz.length) return showToastErr('A ficha não saiu: sobrou ' + vaz.join(', ') + '. Revise o texto do anúncio.');
+  const nome = 'ficha-parceria-' + f.imovel.codigo + '.json';
+  const blob = new Blob([JSON.stringify(f)], { type: 'application/json' });
+  try {
+    const arq = new File([blob], nome, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [arq] })) {
+      await navigator.share({ files: [arq], title: 'Ficha de parceria', text: f.imovel.titulo + ' — abra no OHubImob: Portfólio › Importar ficha de parceiro.' });
+      return showToast('Ficha enviada.');
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  baixarArquivo(blob, nome);
+  showToast('Ficha baixada. Mande o arquivo pelo WhatsApp ao parceiro.');
+}
+// ---- importar ----
+function lerFichaParceria(obj) {
+  if (!obj || obj.formato !== FICHA_FORMATO) return { erro: 'Este arquivo não é uma ficha de parceria do OHubImob.' };
+  if (obj.versao !== 1) return { erro: 'Ficha de uma versão que este app não conhece. Atualize o app.' };
+  const txt = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
+  const num = v => v == null || v === '' || !isFinite(Number(v)) ? null : Number(v);
+  const c = obj.captador || {}, i = obj.imovel || {};
+  const captador = { nome: txt(c.nome, 80), creci: txt(c.creci, 20), telefone: String(c.telefone || '').replace(/[^\d+]/g, '').slice(0, 16) };
+  if (!captador.nome || !captador.creci) return { erro: 'A ficha não diz quem captou (nome e CRECI).' };
+  const codigo = txt(i.codigo, 20).replace(/[^\w-]+/g, '');
+  const valor = num(i.valor);
+  if (!codigo || valor == null || valor < 0) return { erro: 'A ficha está incompleta (código ou valor).' };
+  const pct = num(obj.percentual_captador);
+  const out = {
+    codigo, titulo: txt(i.titulo, 120) || 'Imóvel de parceiro', tipo: txt(i.tipo, 40), valor,
+    bairro: txt(i.bairro, 60), cidade: txt(i.cidade, 60), uf: txt(i.uf, 2).toUpperCase(),
+    descricao: txt(i.descricao, 4000),
+    video_url: /^https:\/\//i.test(txt(i.video_url, 500)) ? txt(i.video_url, 500) : '',
+    tour_url: /^https:\/\//i.test(txt(i.tour_url, 500)) ? txt(i.tour_url, 500) : '',
+    lat: num(i.lat) != null && Math.abs(num(i.lat)) <= 90 ? num(i.lat) : null,
+    lng: num(i.lng) != null && Math.abs(num(i.lng)) <= 180 ? num(i.lng) : null,
+    fotos: (Array.isArray(i.fotos) ? i.fotos : []).filter(u => typeof u === 'string' && u.length <= 3000000 &&
+      /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u)).slice(0, FICHA_MAX_FOTOS)
+  };
+  FICHA_FATOS_NUM.forEach(k => { const v = num(i[k]); if (v != null && v >= 0) out[k] = v; });
+  FICHA_FATOS_TXT.forEach(k => { const v = txt(i[k], 30); if (v) out[k] = v; });
+  return { ficha: { captador, pct: pct != null && pct >= 0 && pct <= 100 ? Math.round(pct) : 50,
+    regra: txt(obj.regra, 2000), gerada_em: txt(obj.gerada_em, 20), imovel: out } };
+}
+function abrirImportarFicha() { const e = document.getElementById('ficha-file'); if (e) { e.value = ''; e.click(); } }
+async function onFichaArquivo(evt) {
+  const arq = evt.target.files && evt.target.files[0]; if (!arq) return;
+  if (arq.size > 30 * 1024 * 1024) return showToastErr('Arquivo grande demais para uma ficha.');
+  let obj; try { obj = JSON.parse(await arq.text()); } catch (e) { return showToastErr('Este arquivo não é uma ficha de parceria do OHubImob.'); }
+  previaImportarFicha(obj);
+}
+function previaImportarFicha(obj) {
+  const r = lerFichaParceria(obj);
+  if (r.erro) return showToastErr(r.erro);
+  const f = r.ficha, meu = cfg('creci');
+  if (meu && f.captador.creci.replace(/\W/g, '').toLowerCase() === meu.replace(/\W/g, '').toLowerCase()) return showToastErr('Essa ficha é sua: o imóvel já está na sua carteira.');
+  window.__fichaImportar = f;
+  const ja = imovelDaFicha(f);
+  openSheet(`
+    <h2 class="sheet__title" id="sheet-title">Ficha de parceiro</h2>
+    <p class="muted" style="margin:0 0 var(--s2)">${ja ? 'Você já tem este imóvel: importar atualiza valor, fatos e fotos.' : 'O imóvel entra no seu Portfólio com o selo Parceria e aparece na busca.'}</p>
+    <pre class="card" style="white-space:pre-wrap;font:inherit;font-size:var(--t-sm);margin:0">${esc(textoPreviaFicha({ imovel: f.imovel, captador: f.captador, percentual_captador: f.pct }))}${f.imovel.fotos.length ? '\n' + plural(f.imovel.fotos.length, 'foto', 'fotos') : ''}</pre>
+    ${f.regra ? `<div class="card card--accent" style="margin-top:var(--s2)"><b>A regra desta parceria</b><p style="margin:var(--s1) 0 0;font-size:var(--t-sm)">${esc(f.regra)}</p></div>` : ''}
+    <button class="btn btn--ok btn--block" style="margin-top:var(--s3)" onclick="importarFichaParceria()">${ico('check')}${ja ? 'Atualizar o imóvel' : 'Aceito a regra: importar'}</button>
+    <button class="btn btn--block sheet__close" onclick="closeSheet()">Cancelar</button>`, { foco: false });
+}
+function imovelDaFicha(f) {
+  return q("SELECT * FROM imovel WHERE codigo=? AND parceria IS NOT NULL", ['PC-' + f.imovel.codigo])
+    .find(im => { const p = parceriaDe(im); return p && p.captador && p.captador.creci === f.captador.creci; }) || null;
+}
+function gravarFichaParceria(f) {
+  const i = f.imovel, ja = imovelDaFicha(f);
+  const parceria = JSON.stringify({ captador: f.captador, percentual_captador: f.pct, codigo_origem: i.codigo,
+    regra: f.regra, gerada_em: f.gerada_em, recebida_em: agoraISO() });
+  const cols = { codigo: 'PC-' + i.codigo, nome: i.titulo, tipo: i.tipo || null, valor: i.valor, status: 'ativo',
+    bairro: i.bairro || null, cidade: i.cidade || null, uf: i.uf || null, descricao: i.descricao || null,
+    video_url: i.video_url || null, tour_url: i.tour_url || null, lat: i.lat, lng: i.lng,
+    geo_origem: i.lat != null ? 'bairro' : null, geo_precisao_m: i.lat != null ? 1000 : null,
+    estrategia: `Parceria · captado por ${f.captador.nome} (CRECI ${f.captador.creci}) · ${f.pct}% para o captador`,
+    parceria, imagem_base64: i.fotos[0] ? guardarMidia(i.fotos[0]) : null, prioridade: 99 };
+  FICHA_FATOS_NUM.concat(FICHA_FATOS_TXT).forEach(k => { cols[k] = i[k] == null ? null : i[k]; });
+  const ks = Object.keys(cols);
+  let id;
+  if (ja) {
+    id = ja.id;
+    run(`UPDATE imovel SET ${ks.map(k => k + '=?').join(', ')} WHERE id=?`, ks.map(k => cols[k]).concat([id]));
+    run('DELETE FROM imovel_foto WHERE imovel_id=?', [id]);
+  } else {
+    id = insertAndGetId(`INSERT INTO imovel (${ks.join(', ')}) VALUES (${ks.map(() => '?').join(', ')})`, ks.map(k => cols[k]));
+  }
+  i.fotos.slice(1).forEach(u => run('INSERT INTO imovel_foto (imovel_id, imagem_base64, criado_em) VALUES (?, ?, ?)', [id, guardarMidia(u), agoraISO()]));
+  persist();
+  return { id, atualizado: !!ja };
+}
+function importarFichaParceria() {
+  const f = window.__fichaImportar; if (!f) return;
+  window.__fichaImportar = null;
+  const r = gravarFichaParceria(f);
+  renderVI();
+  openDetail('imovel', r.id);
+  showToast(r.atualizado ? 'Imóvel de parceiro atualizado.' : 'Imóvel de parceiro no seu Portfólio.');
+}
+function cardParceriaHTML(im) {
+  const p = parceriaDe(im); if (!p) return '';
+  const c = p.captador || {};
+  return `<div class="card card--accent">
+      <div class="between"><b>Imóvel de parceiro</b><span class="pill">Parceria</span></div>
+      ${linhaCampo('Captador', esc(c.nome || '') + (c.creci ? ' · CRECI ' + esc(c.creci) : ''))}
+      ${linhaCampo('Divisão', `${p.percentual_captador}% para o captador, ${100 - p.percentual_captador}% para você se vender`)}
+      ${linhaCampo('Ficha recebida', esc(fmtRelDate(p.recebida_em)))}
+      ${p.regra ? `<p class="muted" style="font-size:var(--t-sm);margin:var(--s2) 0 0">${esc(p.regra)}</p>` : ''}
+      ${c.telefone ? `<button class="btn btn--block" style="margin-top:var(--s3)" onclick="abrirWhats('${esc(c.telefone)}', ${esc(JSON.stringify('Oi, ' + (c.nome || '').split(' ')[0] + '! Sobre o seu imóvel ' + (p.codigo_origem || '') + ' na nossa parceria: '))})">${ico('conversa')}Falar com o captador</button>` : ''}
+    </div>`;
 }
 // abre o app de mapa do aparelho. Coordenada quando existe; senão, busca pelo endereço.
 // ---------- avisar o cliente ----------
@@ -3695,29 +4084,33 @@ async function openFileShareSheet(id) {
   openSheet(`
     <h2 class="sheet__title" id="sheet-title">Compartilhar arquivo</h2>
     ${degradado ? `<p class="muted" style="margin:0 0 var(--s4)">Este navegador não anexa o arquivo — só o texto vai pro WhatsApp.</p>` : ''}
+    <p class="muted" id="share-aviso" style="margin:0 0 var(--s3)">Só o WhatsApp funciona aqui. Os outros apps são exemplo.</p>
     <div class="apps-grid" id="share-apps">
-      ${SHARE_APPS.map(a => `<button class="app-btn" onclick="shareSheetPickApp('${a.k}')"><span class="app-ico" style="background:${a.bg}">${ico(a.ic)}</span>${a.n}</button>`).join('')}
+      ${SHARE_APPS.map(a => `<button class="app-btn" onclick="shareSheetPickApp('${a.k}')"><span class="app-ico" style="background:${a.bg}${a.k === 'whatsapp' ? '' : ';opacity:.45'}">${ico(a.ic)}</span>${a.n}${a.k === 'whatsapp' ? '' : '<span data-exemplo style="font-size:var(--t-xs);color:var(--text-3, var(--text-2))">exemplo</span>'}</button>`).join('')}
     </div>
     <div id="share-contacts" hidden></div>
     <button class="btn btn--block sheet__close" onclick="closeSheet()">Cancelar</button>`, { foco: false });
 }
 function shareSheetPickApp(app) {
   if (app !== 'whatsapp') {
-    showToast('Esse app é ilustrativo nesta versão — só o WhatsApp está integrado de verdade.');
+    showToast('Esse app é só um exemplo: daqui, só o WhatsApp envia.');
     return;
   }
   document.getElementById('share-apps').hidden = true;
+  document.getElementById('share-aviso').hidden = true;
   const wrap = document.getElementById('share-contacts');
   wrap.hidden = false;
-  wrap.innerHTML = `<button class="btn btn--ghost btn--sm" style="margin-bottom:var(--s2)" onclick="backToShareApps()">${ico('voltar', 'ic-sm')}apps</button>` +
+  wrap.innerHTML = `<button class="btn btn--ghost btn--sm" style="margin-bottom:var(--s2)" onclick="backToShareApps()">${ico('voltar', 'ic-sm')}apps</button>
+    <p class="muted" data-exemplo style="margin:0 0 var(--s3)"><b>Contatos de exemplo.</b> A mensagem abre no WhatsApp para um número de teste, não para um cliente seu.</p>` +
     TEST_PHONES.map((tel, i) => `
       <button class="card card--tap row" onclick="shareSheetSendWhats(${i})">
         <span class="row__ico" style="background:var(--ok-bg);color:var(--ok)">${ico('pessoa')}</span>
-        <span class="row__main"><span class="row__t">Contato de teste ${i + 1}</span><span class="row__s num">${esc(tel)}</span></span>
+        <span class="row__main"><span class="row__t">Contato de exemplo ${i + 1}</span><span class="row__s num">${esc(tel)}</span></span>
       </button>`).join('');
 }
 function backToShareApps() {
   document.getElementById('share-apps').hidden = false;
+  document.getElementById('share-aviso').hidden = false;
   document.getElementById('share-contacts').hidden = true;
 }
 function shareSheetSendWhats(i) {
@@ -3831,14 +4224,15 @@ function detailImovelHTML(id) {
   const fotos = q('SELECT id, imagem_base64 FROM imovel_foto WHERE imovel_id=? ORDER BY id', [id]);
   const fatos = FATOS.map(f => [f[1], valorFato(im, f)]).filter(x => x[1]);
   const chk = checklistDe(id);
+  const parceria = ehParceria(im), propria = !parceria && !ehAmostraMercado(im);
   return cabecalhoDetalhe('Imóvel', nomeImovel(im)) +
-    (im.imagem_base64 ? `<img class="shot" src="${midiaSrc(im.imagem_base64)}" alt="">` : '') + `
+    (im.imagem_base64 ? `<img class="shot" src="${midiaSrc(im.imagem_base64)}" alt="">` : '') + cardParceriaHTML(im) + `
     <div class="card">
       <div class="between"><span class="price">${fmtBRL(im.valor)}</span><span class="pill ${im.status === 'vendido' ? '' : 'ok'}">${esc(im.status)}</span></div>
       <p class="muted" style="margin:var(--s2) 0 0">${esc(im.estrategia || '')}</p>
       ${linhaCampo('Onde fica', esc(enderecoCompleto(im) || 'endereço não cadastrado') + ` <button class="link" onclick="editarImovel(${id})">editar</button>`)}
       ${linhaCampo('Posição', im.lat != null ? esc(rotuloGeo(im.geo_origem, im.geo_precisao_m)) : 'sem posição — a Rota busca pelo endereço')}
-      ${linhaCampo('Autorização de venda', im.autorizacao_em
+      ${parceria ? linhaCampo('Autorização de venda', 'fica com o captador') : linhaCampo('Autorização de venda', im.autorizacao_em
         ? `registrada ${esc(fmtRelDate(im.autorizacao_em))} <button class="link" onclick="tirarAutorizacao(${id})">tirar</button>`
         : `não registrada <button class="link" onclick="registrarAutorizacao(${id})">registrar</button>`)}
       <div class="btn-row" style="margin-top:var(--s3)">
@@ -3846,6 +4240,8 @@ function detailImovelHTML(id) {
         <button class="btn btn--grow" onclick="compartilharImovel(${im.id}, 'copy')">${ico('copiar')}Copiar</button>
       </div>
       <button class="btn btn--block" style="margin-top:var(--s2)" onclick="fichaImagemImovel(${im.id})">${ico('camera')}Mandar ficha (imagem)</button>
+      ${propria ? `<button class="btn btn--block" style="margin-top:var(--s2)" onclick="relatorioProprietarioSheet(${im.id})">${ico('arquivo')}Relatório do proprietário</button>
+      <button class="btn btn--block" style="margin-top:var(--s2)" onclick="fichaParceriaSheet(${im.id})">${ico('pessoa')}Ficha para parceiro</button>` : ''}
       <div class="btn-row" style="margin-top:var(--s2)">
         <button class="btn btn--grow" onclick="abrirMapaId(${im.id})">${ico('mapa')}Abrir no mapa</button>
         <button class="btn btn--grow" onclick="posicaoImovelSheet(${im.id})">${ico('rota')}${im.lat != null ? 'Trocar posição' : 'Marcar posição'}</button>
@@ -3921,7 +4317,7 @@ function detailArquivoHTML(id) {
   return cabecalhoDetalhe('Arquivo · ' + (d.categoria === 'pessoal' ? 'pessoal' : 'desta negociação'), d.nome) +
     (d.imagem_base64 ? `<img class="shot" src="${midiaSrc(d.imagem_base64)}" alt="">` : '') + `
     <div class="card">
-      <div class="row__meta">${d.ocr_simulado ? 'OCR simulado' : 'digitalizado'} · ${fmtRelDate(d.criado_em)}</div>
+      <div class="row__meta">${d.ocr_simulado && d.ocr_texto ? 'texto de exemplo' : 'digitalizado'} · ${fmtRelDate(d.criado_em)}</div>
       ${d.ocr_texto ? `<p class="muted" style="margin:var(--s2) 0 0">${esc(d.ocr_texto)}</p>` : ''}
       <button class="btn btn--ok btn--block" style="margin-top:var(--s3)" onclick="openFileShareSheet(${d.id})">${ico('compartilhar')}Compartilhar</button>
     </div>
@@ -4542,7 +4938,7 @@ function renderVI() {
                         : `<div class="shot shot--empty">${ico('casa')}</div>`}
       <div class="between" style="margin-bottom:var(--s1)">
         <span style="font-weight:600;font-size:var(--t-lg)">${objLink('imovel', r.id, nomeImovel(r))}</span>
-        ${r.semente ? '<span class="pill">semente</span>' : ''}
+        ${r.parceria ? '<span class="pill">Parceria</span>' : r.semente ? '<span class="pill">semente</span>' : ''}
       </div>
       <p class="muted" style="margin:0 0 var(--s2)">${esc([r.bairro, r.estrategia].filter(Boolean).join(' · '))}</p>
       ${km[r.id] != null ? `<p style="margin:0 0 var(--s2);font-size:var(--t-sm);color:var(--text-2)">${ico('rota', 'ic-sm')} ${fmtKm(km[r.id])} em linha reta</p>` : ''}
@@ -4614,7 +5010,7 @@ function docCardHTML(d) {
       <span class="row__ico">${d.imagem_base64 ? `<img src="${midiaSrc(d.imagem_base64)}" alt="">` : ico('arquivo')}</span>
       <span class="row__main">
         <span class="row__t">${objLink('arquivo', d.id, d.nome)}</span>
-        <span class="row__s">${d.ocr_simulado ? 'OCR simulado' : 'digitalizado'} · ${fmtRelDate(d.criado_em)}</span>
+        <span class="row__s">${d.ocr_simulado && d.ocr_texto ? 'texto de exemplo' : 'digitalizado'} · ${fmtRelDate(d.criado_em)}</span>
       </span>
       <button class="btn btn--sm btn--icon" onclick="openFileShareSheet(${d.id})" aria-label="Compartilhar">${ico('compartilhar')}</button>
     </div>
@@ -5420,13 +5816,14 @@ function renderPerfil() {
   box.innerHTML = `<h4>Seu perfil</h4>
     <div class="field"><label for="perfil-nome">Nome nas mensagens e anúncios</label><input id="perfil-nome" autocomplete="off" autocapitalize="words" value="${esc(nomeCompletoCorretor())}"></div>
     <div class="field"><label for="perfil-creci">Número do CRECI</label><input id="perfil-creci" autocomplete="off" placeholder="Ex.: 00000-F" value="${esc(creci)}"></div>
+    <div class="field"><label for="perfil-tel">Seu telefone (vai na ficha para parceiros)</label><input id="perfil-tel" type="tel" inputmode="tel" autocomplete="off" value="${esc(cfg('telefone'))}"></div>
     <button class="btn btn--sm btn--block" onclick="salvarPerfil()">${ico('check')}Salvar perfil</button>
     ${creci ? '' : '<p class="muted" style="margin:var(--s2) 0 0">Sem o CRECI, o compartilhamento de imóvel avisa antes de sair: anúncio precisa mostrar o número.</p>'}`;
 }
 function salvarPerfil() {
   const nome = val('perfil-nome'), creci = val('perfil-creci');
   if (!nome) return showToastErr('Escreva seu nome.');
-  setCfg('corretor_nome', nome); setCfg('creci', creci);
+  setCfg('corretor_nome', nome); setCfg('creci', creci); setCfg('telefone', val('perfil-tel'));
   renderPerfil(); renderHJ();
   showToast('Perfil salvo.');
 }
@@ -5434,7 +5831,9 @@ function avisoAnuncio(im, mode) {
   const creci = cfg('creci');
   openSheet(`
     <h2 class="sheet__title" id="sheet-title">Antes de anunciar</h2>
-    ${!im.autorizacao_em ? `<div class="card card--accent"><b>Sem autorização de venda registrada.</b>
+    ${ehParceria(im) ? `<div class="card card--accent"><b>Imóvel de parceiro.</b>
+      <p class="muted" style="margin:var(--s1) 0 0">A autorização de venda é do captador: anunciar publicamente só com o ok dele. Mandar pra um cliente numa conversa pode.</p></div>`
+    : !im.autorizacao_em ? `<div class="card card--accent"><b>Sem autorização de venda registrada.</b>
       <p class="muted" style="margin:var(--s1) 0 0">Anunciar publicamente exige autorização escrita do proprietário (Lei 6.530/1978, art. 20). Mandar pra um cliente numa conversa não é anúncio.</p>
       <button class="btn btn--block" style="margin-top:var(--s3)" onclick="registrarAutorizacao(${im.id}, '${mode || 'share'}')">${ico('check')}Tenho a autorização: registrar</button></div>` : ''}
     ${!creci ? `<div class="card card--accent"><b>Seu CRECI não está no perfil.</b>
@@ -5447,6 +5846,7 @@ function registrarAutorizacao(id, continuar) {
   run('UPDATE imovel SET autorizacao_em=? WHERE id=?', [todayISO(0), id]);
   renderVI();
   if (continuar === 'ficha') { closeSheet(); fichaImagemImovel(id); }
+  else if (continuar === 'parceria') fichaParceriaSheet(id);
   else if (continuar) { closeSheet(); compartilharImovel(id, continuar === 'share' ? undefined : continuar); }
   else openDetail('imovel', id);
   showToast('Autorização registrada.', { label: 'Desfazer', fn: () => { run('UPDATE imovel SET autorizacao_em=NULL WHERE id=?', [id]); renderVI(); } });
