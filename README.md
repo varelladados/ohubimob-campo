@@ -24,6 +24,7 @@ Depois de instalado, funciona sem internet.
 - Arquivos: fotografa documentos, vincula a cliente/imóvel/lead e compartilha
 - Calculadoras: financiamento, comissão e CMA (comparando com o próprio portfólio)
 - Exportar/importar o banco (`.sqlite`) pra levar os dados de um aparelho a outro
+- Backup automático numa pasta do aparelho (no Chrome) e **cópia na nuvem** opcional, cifrada no próprio aparelho
 
 ## O que é inventado e o que é real
 
@@ -34,7 +35,8 @@ Use **Mais › Recomeçar do zero** pra limpar tudo e cadastrar os seus.
 
 ## Limitações desta versão
 
-- Os dados ficam **só neste aparelho** — não há conta, login nem sincronização entre celulares (pra mover, use exportar/importar)
+- Os dados ficam **só neste aparelho**, a não ser que você ligue a **cópia na nuvem** (Mais › Dados locais). Ligada, uma cópia do banco sai do aparelho **já cifrada**, com uma chave que só você guarda: o serviço guarda um texto que não consegue ler. Fotos, áudios e arquivos não vão. Chave perdida é cópia perdida
+- Não há conta, login nem sincronização entre celulares (pra mover, use exportar/importar)
 - O texto extraído por OCR das fotos é **simulado** — a foto é real, a leitura automática ainda não
 - Geração de conteúdo por IA não está incluída
 - A transcrição por voz depende do navegador (funciona no Chrome; exige HTTPS e permissão de microfone)

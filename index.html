@@ -1188,6 +1188,8 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
           <button class="btn btn--sm btn--grow" onclick="document.getElementById('import-file').click()"><svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Importar</button>
           <input type="file" id="import-file" accept=".zip,.sqlite,.db,application/zip" hidden onchange="importDb(event)">
         </div>
+        <div id="backup-auto" style="margin:0 0 var(--s2)"></div>
+        <div id="backup-nuvem" style="margin:0 0 var(--s2)" hidden></div>
         <p class="muted" style="margin:0 0 var(--s2)">O backup é um .zip com o banco e as fotos e áudios. Para abrir no portal: <button class="btn btn--sm" style="vertical-align:baseline" onclick="exportarSoBanco()">só o banco (.sqlite)</button></p>
         <button class="btn btn--sm btn--block" style="margin-bottom:var(--s2)" onclick="go('lixo')">
           <svg class="ic" aria-hidden="true"><use href="#i-lixeira"/></svg>Lixeira
@@ -2086,6 +2088,7 @@ async function persistNow() {
     await midiaGravarFila();  // antes do banco: o banco salvo nunca cita mídia que não está no aparelho
     await idbSet('db', db.export());
     setEstado('salvo');
+    bkpAutoTalvez(); nuvemTalvez();
   } catch (e) {
     console.error('persist', e);
     setEstado('erro');
@@ -3338,6 +3341,8 @@ async function boot() {
     atalhoPendente = null;
     iniciarHistorico();
     executarAtalho(urlAtalho);
+    bkpAutoCarregar();  // backup automático: lê a pasta escolhida e grava se já for hora
+    nuvemCarregar();    // cópia cifrada na nuvem: lê a chave guardada e envia se já for hora
   } catch (e) {
     // A tela de boot cobre o app inteiro — sem uma saída aqui, um banco salvo corrompido
     // deixava o app instalado preso nesta tela pra sempre.
@@ -3368,6 +3373,9 @@ async function resetDb() {
   // rascunhos, roteiros e o que o sino já mostrou pertencem ao banco apagado
   try { Object.keys(localStorage).filter(k => /^(rascunho|roteiro|sino|dados|backup):/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (e) { /* ok */ }
   limparMarcasPorId();
+  // as cópias do banco apagado ficam na pasta; continuar gravando as trocaria, em 3 dias, pelos dados de exemplo
+  bkpAutoDesligar(true);
+  nuvemDesligarLocal(true);  // idem: a cópia que está na nuvem fica, e este aparelho para de enviar
   renderAll();
   colapsarPilha();
   agendarSyncPush(1000);
@@ -3379,7 +3387,8 @@ function limparMarcasPorId() {
   try { Object.keys(localStorage).filter(k => /^confirmado:|^lembrete:(disparados|adiados):/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (e) { /* ok */ }
 }
 // Rodada 44: o backup é um .zip com o banco e a pasta de mídia (decisão do dono, 2026-10-04).
-async function exportDb() {
+// montarBackupZip() é o mesmo arquivo para o "Exportar" e para o backup automático na pasta.
+async function montarBackupZip() {
   let pares = [];
   try { pares = await midiaLerTudo(); } catch (e) { /* sem mídia gravada ainda */ }
   midiaFila.forEach((b, ref) => { if (!pares.some(p => p[0] === ref)) pares.push([ref, b]); });
@@ -3394,9 +3403,13 @@ async function exportDb() {
     manifesto.midia.push({ ref, arquivo: nome, tipo: b.type });
   }
   arquivos.splice(1, 0, { nome: 'manifesto.json', dados: new TextEncoder().encode(JSON.stringify(manifesto, null, 2)) });
-  baixarArquivo(zipSemCompressao(arquivos), 'ohubimob-campo-' + todayISO(0) + '.zip');
+  return { blob: zipSemCompressao(arquivos), midia: pares.length };
+}
+async function exportDb() {
+  const { blob, midia } = await montarBackupZip();
+  baixarArquivo(blob, 'ohubimob-campo-' + todayISO(0) + '.zip');
   marcarBackupFeito();
-  showToast(pares.length ? 'Backup exportado: banco e ' + plural(pares.length, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Backup exportado.');
+  showToast(midia ? 'Backup exportado: banco e ' + plural(midia, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Backup exportado.');
 }
 // Só o .sqlite, com a mídia de volta dentro dele: é o formato que o portal (app-local.html)
 // abre. Fica como saída secundária; o backup de verdade é o .zip.
@@ -3481,8 +3494,11 @@ function precisaBackup() {
 // nucleo-backup:fim
 function renderBackup() {
   const info = document.getElementById('backup-info'); if (info) info.textContent = textoUltimoBackup();
+  renderBackupAuto(); renderBackupNuvem();
   const box = document.getElementById('hj-backup'); if (!box) return;
-  box.innerHTML = precisaBackup() ? `<div class="card" role="status" style="margin-top:var(--s3)">
+  // backup automático parado vem antes do aviso comum: é a única coisa que o corretor precisa destravar
+  const parado = bkpAutoCartaoHoje() || nuvemCartaoHoje();
+  box.innerHTML = parado ? parado : precisaBackup() ? `<div class="card" role="status" style="margin-top:var(--s3)">
       <b>Faça um backup</b>
       <p class="muted" style="margin:var(--s1) 0 var(--s2)">${esc(textoUltimoBackup())} Os dados só existem neste aparelho: se ele se perder, se perdem junto.</p>
       <div class="btn-row">
@@ -3493,6 +3509,515 @@ function renderBackup() {
 function adiarBackup() {
   try { localStorage.setItem('backup:adiado-ate', String(Date.now() + 3 * 86400000)); } catch (e) { /* ok */ }
   renderBackup();
+}
+
+// ---------- backup automático numa pasta (2026-12-10) ----------
+// O corretor escolhe uma pasta uma vez e o app grava nela, sem ninguém pedir, o mesmo .zip do
+// "Exportar": só quando algo mudou, no máximo uma vez a cada 4 horas, um arquivo por dia,
+// guardando os 3 dias mais recentes. Depende da File System Access API (Chrome e Edge); onde
+// ela não existe, vale o aviso de backup de sempre.
+// O que isto protege: o banco some do navegador (limpeza de dados, despejo por falta de
+// espaço, app desinstalado) e a cópia continua na pasta. O que NÃO protege: a pasta fica no
+// mesmo aparelho, então perder o celular leva a cópia junto, a menos que a pasta escolhida
+// seja uma que outro aplicativo mande para a nuvem.
+// A pasta (FileSystemDirectoryHandle) fica no store 'kv' do IndexedDB; as marcas, em
+// localStorage com o prefixo "backup:", que "Recomeçar do zero" já apaga.
+const BKP_AUTO_PREFIXO = 'ohubimob-campo-auto-', BKP_AUTO_RE = /^ohubimob-campo-auto-\d{4}-\d{2}-\d{2}\.zip$/;
+const BKP_AUTO_MANTER = 3, BKP_AUTO_INTERVALO = 4 * 3600000;
+let bkpPasta = null;          // a pasta escolhida, lida do IndexedDB no boot
+let bkpEstado = 'desligado';  // desligado | ok | permissao | erro
+let bkpRodando = false, bkpTimer = null;
+function bkpAutoSuportado() { return typeof window.showDirectoryPicker === 'function'; }
+function bkpLs(chave, valor) {
+  try {
+    if (valor === undefined) return localStorage.getItem('backup:auto-' + chave);
+    if (valor === null) localStorage.removeItem('backup:auto-' + chave); else localStorage.setItem('backup:auto-' + chave, String(valor));
+  } catch (e) { /* ok */ }
+  return null;
+}
+async function bkpAutoCarregar() {
+  if (!bkpAutoSuportado()) return;
+  try { bkpPasta = (await idbGet('backup:pasta')) || null; } catch (e) { bkpPasta = null; }
+  bkpEstado = !bkpPasta ? 'desligado' : bkpLs('erro') ? 'erro' : 'ok';
+  renderBackup();
+  bkpAutoTalvez();
+}
+// Sem toque do corretor o navegador só deixa consultar a permissão; pedir exige um toque.
+async function bkpAutoPermissao(pedir) {
+  if (!bkpPasta) return 'denied';
+  if (!bkpPasta.queryPermission) return 'granted';  // sem a consulta, a própria gravação diz se pode
+  try {
+    let p = await bkpPasta.queryPermission({ mode: 'readwrite' });
+    if (p !== 'granted' && pedir) p = await bkpPasta.requestPermission({ mode: 'readwrite' });
+    return p;
+  } catch (e) { return 'denied'; }
+}
+function bkpAutoDevido() {
+  try {
+    const alt = +localStorage.getItem('dados:alterado') || 0; if (!alt) return false;
+    const ult = +bkpLs('ultimo') || 0;
+    // 'espera': depois de uma tentativa que falhou (não refaz o .zip a cada gravação) e depois
+    // de importar (a cópia de hoje do banco anterior não é sobrescrita na mesma hora)
+    return alt > ult && Date.now() - ult > BKP_AUTO_INTERVALO && Date.now() > (+bkpLs('espera') || 0);
+  } catch (e) { return false; }
+}
+// Chamado no boot, ao voltar para o app e depois de cada gravação: barato quando não há o que fazer.
+function bkpAutoTalvez() {
+  if (!bkpPasta || bkpRodando || !bkpAutoDevido()) return;
+  clearTimeout(bkpTimer);
+  bkpTimer = setTimeout(() => bkpAutoRodar(false, false), 3000);  // fora do caminho do toque que acabou de gravar
+}
+async function bkpAutoRodar(comToque, forcar) {
+  if (!bkpPasta || bkpRodando) return false;
+  if (!forcar && !bkpAutoDevido()) return false;
+  bkpRodando = true;
+  let gravador = null;
+  try {
+    if (await bkpAutoPermissao(comToque) !== 'granted') { bkpEstado = 'permissao'; return false; }
+    // antes de montar o .zip: pasta apagada ou sem acesso falha aqui, sem o custo de ler a mídia
+    const arq = await bkpPasta.getFileHandle(BKP_AUTO_PREFIXO + todayISO(0) + '.zip', { create: true });
+    await persistNow();
+    const { blob } = await montarBackupZip();
+    // createWritable grava num arquivo provisório e só troca no close(): se faltar espaço no
+    // meio, a cópia que já estava lá continua inteira
+    gravador = await arq.createWritable();
+    await gravador.write(blob);
+    await gravador.close(); gravador = null;
+    const gravado = await arq.getFile();
+    if (gravado.size !== blob.size) throw new Error('o arquivo gravado ficou incompleto');
+    // só apaga o que o próprio backup automático criou; export manual e arquivo alheio ficam
+    const nomes = [];
+    for await (const [n, h] of bkpPasta.entries()) if (h.kind === 'file' && BKP_AUTO_RE.test(n)) nomes.push(n);
+    nomes.sort();  // data ISO no nome: ordem alfabética é a ordem do tempo
+    for (const n of nomes.slice(0, Math.max(0, nomes.length - BKP_AUTO_MANTER))) {
+      try { await bkpPasta.removeEntry(n); } catch (e) { /* fica; some na próxima */ }
+    }
+    bkpLs('ultimo', Date.now()); bkpLs('erro', null); bkpLs('espera', null);
+    bkpEstado = 'ok';
+    marcarBackupFeito();
+    return true;
+  } catch (e) {
+    console.error('backup automático', e);
+    if (gravador) { try { await gravador.abort(); } catch (e2) { /* ok */ } }
+    bkpLs('espera', Date.now() + 15 * 60000);  // tenta de novo sozinho em 15 minutos; "Tentar de novo" não espera
+    const nome = e && e.name;
+    if (nome === 'NotAllowedError' || nome === 'SecurityError') bkpEstado = 'permissao';
+    else {
+      bkpEstado = 'erro';
+      bkpLs('erro', nome === 'NotFoundError' ? 'a pasta não existe mais'
+        : nome === 'QuotaExceededError' ? 'falta espaço no aparelho'
+        : (e && (e.message || e.name)) || 'erro ao gravar');
+    }
+    return false;
+  } finally {
+    bkpRodando = false;
+    renderBackup();
+  }
+}
+async function bkpAutoEscolher() {
+  let pasta;
+  try {
+    try { pasta = await window.showDirectoryPicker({ id: 'ohubimob-backup', mode: 'readwrite', startIn: 'documents' }); }
+    catch (e) { if (e && e.name === 'TypeError') pasta = await window.showDirectoryPicker(); else throw e; }  // navegador que não aceita as opções
+  } catch (e) {
+    if (!e || e.name !== 'AbortError') showToastErr('Não consegui abrir a escolha de pasta (' + (e && (e.name || e.message) || 'erro') + ').');
+    return;
+  }
+  try { await idbSet('backup:pasta', pasta); }
+  catch (e) { showToastErr('Não consegui guardar a pasta escolhida neste aparelho.'); return; }
+  bkpPasta = pasta; bkpEstado = 'ok';
+  bkpLs('pasta', pasta.name); bkpLs('erro', null);
+  const ok = await bkpAutoRodar(true, true);
+  if (ok) showToast('Backup automático ligado. A primeira cópia já está na pasta "' + pasta.name + '".');
+  else showToastErr(bkpEstado === 'permissao' ? 'A pasta foi escolhida, mas o navegador não deixou gravar nela.' : 'A pasta foi escolhida, mas a primeira cópia falhou: ' + (bkpLs('erro') || 'erro ao gravar') + '.');
+}
+async function bkpAutoAgora() {
+  const ok = await bkpAutoRodar(true, true);
+  if (ok) showToast('Cópia gravada na pasta "' + (bkpLs('pasta') || bkpPasta.name) + '".');
+  else showToastErr(bkpEstado === 'permissao' ? 'O navegador não deixou gravar na pasta.' : 'Não consegui gravar a cópia: ' + (bkpLs('erro') || 'erro ao gravar') + '.');
+}
+// As cópias que já estão na pasta ficam lá: desligar só para de gravar.
+async function bkpAutoDesligar(calado) {
+  clearTimeout(bkpTimer);
+  bkpPasta = null; bkpEstado = 'desligado';
+  ['pasta', 'ultimo', 'erro', 'espera'].forEach(k => bkpLs(k, null));
+  try { await idbSet('backup:pasta', null); } catch (e) { /* ok */ }
+  renderBackup();
+  if (!calado) showToast('Backup automático desligado. As cópias que já estão na pasta continuam lá.');
+}
+function bkpAutoQuando() {
+  const t = +bkpLs('ultimo'); if (!t) return 'ainda nenhuma';
+  const d = new Date(t), h = new Date();
+  const dias = Math.round((new Date(h.getFullYear(), h.getMonth(), h.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return (dias <= 0 ? 'hoje' : dias === 1 ? 'ontem' : 'há ' + dias + ' dias') + ' às ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function renderBackupAuto() {
+  const box = document.getElementById('backup-auto'); if (!box) return;
+  if (!bkpAutoSuportado()) {
+    box.innerHTML = '<p class="muted" style="margin:0">Backup automático: este navegador não deixa o app gravar numa pasta sozinho. Exporte quando o aviso aparecer.</p>';
+    return;
+  }
+  if (!bkpPasta) {
+    box.innerHTML = `<p class="muted" style="margin:0 0 var(--s2)">Backup automático desligado. Escolha uma pasta e o app passa a gravar nela uma cópia sempre que algo mudar, sem você pedir.</p>
+      <button class="btn btn--sm btn--block" onclick="bkpAutoEscolher()">${ico('pasta')}Escolher a pasta do backup</button>`;
+    return;
+  }
+  const pasta = esc(bkpLs('pasta') || bkpPasta.name);
+  const situacao = bkpEstado === 'permissao' ? ' <b>Parado: falta a sua permissão para gravar na pasta.</b>'
+    : bkpEstado === 'erro' ? ' <b>A última tentativa falhou: ' + esc(bkpLs('erro') || 'erro ao gravar') + '.</b>' : '';
+  box.innerHTML = `<p class="muted" style="margin:0 0 var(--s2)">Backup automático na pasta <b>${pasta}</b>. Última cópia: ${esc(bkpAutoQuando())}.${situacao}</p>
+    <div class="btn-row" style="margin-bottom:var(--s2)">
+      <button class="btn btn--sm btn--grow" onclick="bkpAutoAgora()">Gravar agora</button>
+      <button class="btn btn--sm btn--grow" onclick="bkpAutoEscolher()">Trocar pasta</button>
+    </div>
+    <p class="muted" style="margin:0 0 var(--s2)">A pasta fica neste aparelho: se o celular se perder, a cópia vai junto. De tempos em tempos, leve o arquivo mais recente para fora dele.</p>
+    <button class="btn btn--sm btn--ghost btn--block" onclick="bkpAutoDesligar()">Desligar o backup automático</button>`;
+}
+// Cartão do Hoje quando o backup automático está ligado e não consegue gravar.
+function bkpAutoCartaoHoje() {
+  if (!bkpPasta || (bkpEstado !== 'permissao' && bkpEstado !== 'erro')) return '';
+  const pasta = esc(bkpLs('pasta') || bkpPasta.name);
+  const texto = bkpEstado === 'permissao'
+    ? 'O app precisa da sua permissão para gravar na pasta "' + pasta + '". É um toque.'
+    : 'Não consegui gravar na pasta "' + pasta + '": ' + esc(bkpLs('erro') || 'erro ao gravar') + '.';
+  return `<div class="card" role="status" style="margin-top:var(--s3)">
+      <b>Backup automático parado</b>
+      <p class="muted" style="margin:var(--s1) 0 var(--s2)">${texto} Última cópia: ${esc(bkpAutoQuando())}.</p>
+      <div class="btn-row">
+        <button class="btn btn--sm btn--primary btn--grow" onclick="bkpAutoAgora()">${ico('download')}${bkpEstado === 'permissao' ? 'Liberar e gravar' : 'Tentar de novo'}</button>
+        <button class="btn btn--sm btn--grow" onclick="exportDb()">Exportar</button>
+      </div></div>`;
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && db) bkpAutoTalvez(); });
+
+// ---------- cópia cifrada na nuvem (2026-12-10, decisão do dono: opção C) ----------
+// O backup na pasta não sai do celular. Esta cópia sai: o app cifra o banco aqui, com uma chave
+// de recuperação sorteada no aparelho, e manda o texto cifrado para o serviço (push-servico/).
+// O serviço não tem a chave e não consegue ler. Da chave saem, por HKDF, três coisas: o id da
+// cópia, o segredo que autoriza gravar e baixar, e a chave AES-GCM que cifra. Por isso, num
+// celular novo, a chave sozinha acha a cópia e abre.
+// Vai o banco (pessoas, imóveis, agenda, propostas, notas). Fotos, áudios e arquivos NÃO vão:
+// para eles continua valendo o backup em .zip. Sem endereço de serviço configurado, nada aparece.
+const NUVEM_INTERVALO = 4 * 3600000, NUVEM_ATRASO = 3 * 86400000, NUVEM_MAX = 6 * 1024 * 1024;
+const NUVEM_ALFABETO = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';  // sem I, L, O e U: não se confundem ao copiar à mão
+let nuvemChave = null, nuvemChaveNova = null, nuvemRodando = false, nuvemTimer = null;
+function nuvemUrl() {
+  if (!window.isSecureContext || !window.crypto || !crypto.subtle) return null;
+  // No computador de desenvolvimento só vale o serviço local (push-servico/dev.mjs): o serviço
+  // publicado não aceita essa origem, e teste nenhum deve gravar nele.
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    try { const d = JSON.parse(localStorage.getItem('push:servico-dev') || 'null'); return d && d.url ? d.url : null; }
+    catch (e) { return null; }
+  }
+  return PUSH_SERVICO.url || null;
+}
+function nuvemLs(chave, valor) {
+  try {
+    if (valor === undefined) return localStorage.getItem('backup:nuvem-' + chave);
+    if (valor === null) localStorage.removeItem('backup:nuvem-' + chave); else localStorage.setItem('backup:nuvem-' + chave, String(valor));
+  } catch (e) { /* ok */ }
+  return null;
+}
+// 20 caracteres de um alfabeto de 32: 100 bits sorteados. Não é senha escolhida, não dá pra adivinhar.
+function nuvemGerarChave() { return Array.from(crypto.getRandomValues(new Uint8Array(20)), x => NUVEM_ALFABETO[x & 31]).join(''); }
+function nuvemFormatar(ch) { return ch.replace(/(.{4})(?=.)/g, '$1-'); }
+function nuvemNormalizar(txt) {
+  const s = String(txt || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
+  return /^[0-9A-HJKMNP-TV-Z]{20}$/.test(s) ? s : null;
+}
+async function nuvemDerivar(ch) {
+  const txt = t => new TextEncoder().encode(t), sal = txt('ohubimob-copia-v1');
+  const base = await crypto.subtle.importKey('raw', txt(ch), 'HKDF', false, ['deriveBits', 'deriveKey']);
+  const bits = async (info, n) => new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: sal, info: txt(info) }, base, n * 8));
+  return {
+    id: bytesParaB64u(await bits('id', 16)), segredo: bytesParaB64u(await bits('acesso', 32)),
+    cifra: await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: sal, info: txt('cifra') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  };
+}
+// Formato: "OHC1", um byte de marcas (bit 0 = gzip), 12 bytes de IV, e o texto cifrado com AES-256-GCM.
+// O cabeçalho entra como dado autenticado: mexer nele faz a abertura falhar.
+async function nuvemCifrar(cifra, bytes) {
+  let claro = bytes, gz = 0;
+  if (typeof CompressionStream === 'function') {
+    claro = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); gz = 1;
+  }
+  const cab = new Uint8Array([0x4F, 0x48, 0x43, 0x31, gz]), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: cab }, cifra, claro));
+  const out = new Uint8Array(17 + ct.length); out.set(cab); out.set(iv, 5); out.set(ct, 17);
+  return out;
+}
+async function nuvemDecifrar(cifra, u8) {
+  if (u8.length < 34 || u8[0] !== 0x4F || u8[1] !== 0x48 || u8[2] !== 0x43 || u8[3] !== 0x31) throw new Error('a cópia não está num formato que este app conhece');
+  const claro = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8.slice(5, 17), additionalData: u8.slice(0, 5) }, cifra, u8.slice(17)));
+  if (!(u8[4] & 1)) return claro;
+  return new Uint8Array(await new Response(new Blob([claro]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+function nuvemB64u(u8) {
+  let t = '';
+  for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function nuvemCarregar() {
+  if (!nuvemUrl()) return;
+  try { nuvemChave = nuvemNormalizar(await idbGet('copia:chave')); } catch (e) { nuvemChave = null; }
+  renderBackup();
+  nuvemTalvez();
+}
+function nuvemDevida() {
+  try {
+    const alt = +localStorage.getItem('dados:alterado') || 0; if (!alt) return false;
+    const ult = +nuvemLs('ultimo') || 0;
+    return alt > ult && Date.now() - ult > NUVEM_INTERVALO && Date.now() > (+nuvemLs('espera') || 0);
+  } catch (e) { return false; }
+}
+function nuvemTalvez() {
+  if (!nuvemChave || nuvemRodando || navigator.onLine === false || !nuvemDevida()) return;
+  clearTimeout(nuvemTimer);
+  nuvemTimer = setTimeout(() => nuvemEnviar(false), 5000);
+}
+function nuvemErroTexto(e) {
+  return e && e.name === 'TypeError' ? 'sem conexão com o serviço' : (e && e.message) || 'erro ao enviar';
+}
+async function nuvemEnviar(forcar) {
+  if (!nuvemChave || nuvemRodando) return false;
+  if (!forcar && (navigator.onLine === false || !nuvemDevida())) return false;
+  nuvemRodando = true;
+  try {
+    const url = nuvemUrl(); if (!url) throw new Error('o serviço não está configurado');
+    await persistNow();
+    const d = await nuvemDerivar(nuvemChave);
+    const texto = nuvemB64u(await nuvemCifrar(d.cifra, db.export()));
+    if (texto.length > NUVEM_MAX) throw new Error('o banco ficou grande demais para a cópia na nuvem');
+    const res = await fetch(url + '/v1/copia/' + d.id, { method: 'PUT', headers: { 'Content-Type': 'text/plain', 'Authorization': 'Bearer ' + d.segredo }, body: texto });
+    if (res.status === 429) throw new Error('acabou de sair uma cópia; espere dois minutos');
+    if (res.status === 413) throw new Error('o banco ficou grande demais para a cópia na nuvem');
+    if (res.status === 403) throw new Error('o serviço não reconheceu a chave deste aparelho');
+    if (!res.ok) throw new Error(res.status === 503 ? 'o serviço está cheio ou fora do ar' : 'o serviço respondeu ' + res.status);
+    nuvemLs('ultimo', Date.now()); nuvemLs('erro', null); nuvemLs('espera', null);
+    return true;
+  } catch (e) {
+    console.error('cópia na nuvem', e);
+    nuvemLs('erro', nuvemErroTexto(e));
+    nuvemLs('espera', Date.now() + 15 * 60000);  // tenta de novo sozinho em 15 minutos
+    return false;
+  } finally {
+    nuvemRodando = false;
+    renderBackup();
+  }
+}
+function nuvemFolhaChave(ch, corpo) {
+  return `<h2 class="sheet__title" id="sheet-title">Chave de recuperação</h2>
+    <p id="nuvem-chave" style="font-family:ui-monospace,Consolas,monospace;font-size:1.25rem;font-weight:700;text-align:center;letter-spacing:.04em;margin:0 0 var(--s3);user-select:all;-webkit-user-select:all">${esc(nuvemFormatar(ch))}</p>
+    <button class="btn btn--block" style="margin-bottom:var(--s3)" onclick="nuvemCopiarChave()">${ico('copiar')}Copiar a chave</button>
+    <p class="muted" style="margin:0 0 var(--s4)"><b>Guarde fora deste celular</b>: num gerenciador de senhas, num papel, num e-mail para você. Se o celular se perder, é ela que traz os dados de volta. Sem a chave ninguém abre a cópia, nem o serviço que a guarda.</p>
+    ${corpo}`;
+}
+function nuvemCopiarChave() {
+  const ch = nuvemFormatar(nuvemChaveNova || nuvemChave || '');
+  (navigator.clipboard ? navigator.clipboard.writeText(ch) : Promise.reject()).then(
+    () => showToast('Chave copiada. Cole num lugar fora deste celular.'),
+    () => showToastErr('Não consegui copiar. Anote a chave à mão.'));
+}
+function nuvemLigar() {
+  nuvemChaveNova = nuvemGerarChave();
+  openSheet(nuvemFolhaChave(nuvemChaveNova, `<div class="btn-row">
+      <button class="btn btn--grow" onclick="nuvemChaveNova=null;closeSheet()">Cancelar</button>
+      <button class="btn btn--primary btn--grow" onclick="nuvemConfirmarLigar()">Guardei a chave</button>
+    </div>`), { foco: false });
+}
+async function nuvemConfirmarLigar() {
+  const ch = nuvemChaveNova; if (!ch) return;
+  closeSheet();
+  try { await idbSet('copia:chave', ch); }
+  catch (e) { showToastErr('Não consegui guardar a chave neste aparelho.'); return; }
+  nuvemChave = ch; nuvemChaveNova = null;
+  nuvemLs('desde', Date.now());
+  const ok = await nuvemEnviar(true);
+  if (ok) showToast('Cópia na nuvem ligada. A primeira cópia já saiu.');
+  else showToastErr('A cópia na nuvem ficou ligada, mas a primeira não saiu: ' + (nuvemLs('erro') || 'erro ao enviar') + '.');
+}
+function nuvemVerChave() {
+  if (!nuvemChave) return;
+  openSheet(nuvemFolhaChave(nuvemChave, '<button class="btn btn--block" onclick="closeSheet()">Fechar</button>'), { foco: false });
+}
+async function nuvemAgora() {
+  const ok = await nuvemEnviar(true);
+  if (ok) showToast('Cópia enviada.');
+  else showToastErr('Não consegui enviar a cópia: ' + (nuvemLs('erro') || 'erro ao enviar') + '.');
+}
+function nuvemPedirChave() {
+  openSheet(`<h2 class="sheet__title" id="sheet-title">Trazer a cópia da nuvem</h2>
+    <p class="muted" style="margin:0 0 var(--s3)">Digite a chave de recuperação que você guardou quando ligou a cópia. São 20 letras e números.</p>
+    <div class="field"><label for="nuvem-chave-in">Chave de recuperação</label>
+      <input id="nuvem-chave-in" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" style="font-family:ui-monospace,Consolas,monospace"></div>
+    <div class="btn-row">
+      <button class="btn btn--grow" onclick="closeSheet()">Cancelar</button>
+      <button class="btn btn--primary btn--grow" id="nuvem-buscar" onclick="nuvemRestaurar()">Buscar a cópia</button>
+    </div>`);
+}
+async function nuvemRestaurar() {
+  const campo = document.getElementById('nuvem-chave-in'), botao = document.getElementById('nuvem-buscar');
+  const ch = nuvemNormalizar(campo && campo.value);
+  if (!ch) { showToastErr('A chave tem 20 letras e números. Confira se não faltou nenhum.'); return; }
+  const url = nuvemUrl(); if (!url) return;
+  if (botao) botao.disabled = true;
+  try {
+    const d = await nuvemDerivar(ch);
+    const res = await fetch(url + '/v1/copia/' + d.id, { headers: { 'Authorization': 'Bearer ' + d.segredo } });
+    if (res.status === 404 || res.status === 403) { showToastErr('Não achei cópia com essa chave. Confira caractere por caractere.'); return; }
+    if (!res.ok) throw new Error('o serviço respondeu ' + res.status);
+    const versao = +res.headers.get('X-Copia-Versao') || 0;
+    let bytes;
+    try { bytes = await nuvemDecifrar(d.cifra, b64uParaBytes(await res.text())); }
+    catch (e) { showToastErr('Achei a cópia, mas não consegui abrir: ' + (e && e.name === 'OperationError' ? 'ela chegou alterada ou incompleta' : (e && e.message) || 'erro') + '.'); return; }
+    await importarBytes(bytes, [], {
+      manterMidia: true, quando: versao ? momentoFalado(versao) : '',
+      naoEBanco: 'A cópia abriu, mas o que está dentro não é um banco deste app.',
+      feito: 'Dados trazidos da nuvem. A cópia na nuvem continua ligada neste aparelho.',
+      depois: async () => {
+        await idbSet('copia:chave', ch); nuvemChave = ch;
+        nuvemLs('desde', Date.now()); nuvemLs('ultimo', versao || Date.now()); nuvemLs('erro', null);
+        nuvemLs('espera', Date.now() + NUVEM_INTERVALO);  // trouxe a cópia errada? a anterior ainda está na nuvem por 4 horas
+      }
+    });
+  } catch (e) {
+    console.error('trazer da nuvem', e);
+    showToastErr('Não consegui buscar a cópia: ' + nuvemErroTexto(e) + '.');
+  } finally { if (botao) botao.disabled = false; }
+}
+function nuvemDesligar() {
+  confirmar('Desligar a cópia na nuvem?',
+    'A cópia guardada na nuvem é apagada e a chave sai deste aparelho. Os dados que estão aqui não mudam.',
+    'Desligar e apagar', nuvemDesligarDeVez);
+}
+async function nuvemDesligarDeVez() {
+  const url = nuvemUrl(); if (!url || !nuvemChave) return;
+  try {
+    const d = await nuvemDerivar(nuvemChave);
+    const res = await fetch(url + '/v1/copia/' + d.id, { method: 'DELETE', headers: { 'Authorization': 'Bearer ' + d.segredo } });
+    if (!res.ok) throw new Error('o serviço respondeu ' + res.status);
+  } catch (e) {
+    showToastErr('Não consegui apagar a cópia da nuvem (' + nuvemErroTexto(e) + '). Ela continua ligada; tente de novo com conexão.');
+    return;
+  }
+  await nuvemDesligarLocal(true);
+  showToast('Cópia na nuvem desligada e apagada.');
+}
+// Só este aparelho: a chave sai daqui e ele para de enviar. O que está na nuvem não é tocado.
+async function nuvemDesligarLocal(calado) {
+  clearTimeout(nuvemTimer);
+  nuvemChave = null;
+  ['desde', 'ultimo', 'erro', 'espera'].forEach(k => nuvemLs(k, null));
+  try { await idbSet('copia:chave', null); } catch (e) { /* ok */ }
+  renderBackup();
+  if (!calado) showToast('Cópia na nuvem desligada neste aparelho.');
+}
+function nuvemAtrasada() {
+  if (!nuvemChave) return false;
+  try {
+    const alt = +localStorage.getItem('dados:alterado') || 0, ref = Math.max(+nuvemLs('ultimo') || 0, +nuvemLs('desde') || 0);
+    return alt > (+nuvemLs('ultimo') || 0) && Date.now() - ref > NUVEM_ATRASO;
+  } catch (e) { return false; }
+}
+function renderBackupNuvem() {
+  const box = document.getElementById('backup-nuvem'); if (!box) return;
+  box.hidden = !nuvemUrl();
+  if (box.hidden) { box.innerHTML = ''; return; }
+  const oQueVai = 'Vão os dados: pessoas, imóveis, agenda, propostas e notas. Fotos, áudios e arquivos não vão; para eles vale o backup em .zip.';
+  if (!nuvemChave) {
+    box.innerHTML = `<p class="muted" style="margin:0 0 var(--s2)">Cópia na nuvem desligada. Ligada, o app manda sozinho, para fora do celular, uma cópia que só a sua chave abre. ${oQueVai}</p>
+      <div class="btn-row">
+        <button class="btn btn--sm btn--grow" onclick="nuvemLigar()">Ligar a cópia na nuvem</button>
+        <button class="btn btn--sm btn--grow" onclick="nuvemPedirChave()">Já tenho uma chave</button>
+      </div>`;
+    return;
+  }
+  const ult = +nuvemLs('ultimo'), erro = nuvemLs('erro');
+  box.innerHTML = `<p class="muted" style="margin:0 0 var(--s2)">Cópia cifrada na nuvem ligada. Última: ${ult ? esc(momentoFalado(ult)) : 'ainda nenhuma'}.${erro ? ' <b>A última tentativa falhou: ' + esc(erro) + '.</b>' : ''}</p>
+    <div class="btn-row" style="margin-bottom:var(--s2)">
+      <button class="btn btn--sm btn--grow" onclick="nuvemAgora()">Enviar agora</button>
+      <button class="btn btn--sm btn--grow" onclick="nuvemVerChave()">Ver a chave</button>
+    </div>
+    <p class="muted" style="margin:0 0 var(--s2)">${oQueVai}</p>
+    <button class="btn btn--sm btn--ghost btn--block" onclick="nuvemDesligar()">Desligar a cópia na nuvem</button>`;
+}
+// Sem conexão é o normal de quem está na rua: o Hoje só avisa quando a cópia está há 3 dias sem sair.
+function nuvemCartaoHoje() {
+  if (!nuvemAtrasada()) return '';
+  const ult = +nuvemLs('ultimo');
+  return `<div class="card" role="status" style="margin-top:var(--s3)">
+      <b>Cópia na nuvem atrasada</b>
+      <p class="muted" style="margin:var(--s1) 0 var(--s2)">${ult ? 'A última cópia na nuvem saiu ' + esc(momentoFalado(ult)) + '.' : 'Nenhuma cópia saiu para a nuvem ainda.'} ${nuvemLs('erro') ? 'Motivo: ' + esc(nuvemLs('erro')) + '.' : ''}</p>
+      <div class="btn-row">
+        <button class="btn btn--sm btn--primary btn--grow" onclick="nuvemAgora()">Enviar agora</button>
+        <button class="btn btn--sm btn--grow" onclick="exportDb()">Exportar</button>
+      </div></div>`;
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && db) nuvemTalvez(); });
+window.addEventListener('online', () => { if (db) nuvemTalvez(); });
+
+// Troca o banco do aparelho por outro: o caminho comum do arquivo importado e da cópia da nuvem.
+// opts.manterMidia: o banco chega sem fotos (cópia da nuvem) e as que estão no aparelho ficam;
+// opts.depois roda com o banco novo já no lugar, antes de gravar; opts.feito é o aviso final.
+async function importarBytes(bytes, midia, opts) {
+  opts = opts || {}; midia = midia || [];
+  // sql.js abre qualquer sequência de bytes sem reclamar e só falha na primeira query — e
+  // antes o persist() vinha ANTES da query, gravando lixo no IndexedDB e travando o boot.
+  if (String.fromCharCode(...bytes.slice(0, 15)) !== 'SQLite format 3') {
+    showToastErr(opts.naoEBanco || 'Esse arquivo não é um backup exportado pelo app (.zip ou .sqlite).'); return;
+  }
+  const contar = () => ({ im: q("SELECT COUNT(*) n FROM imovel WHERE codigo NOT LIKE 'MK-%'")[0].n, ld: q('SELECT COUNT(*) n FROM lead')[0].n });
+  const resumo = c => plural(c.im, 'imóvel', 'imóveis') + ' e ' + plural(c.ld, 'lead', 'leads');
+  const anterior = db;
+  let novo, aqui, vem;
+  try {
+    aqui = contar();
+    db = novo = new SQL.Database(bytes);
+    runMigrations();  // export antigo (antes das colunas novas) precisa das mesmas migrações do boot
+    q('SELECT id FROM imovel LIMIT 1'); q('SELECT id FROM lead LIMIT 1');  // confere que é um banco deste app
+    vem = contar();
+  } catch (e) {
+    db = anterior;
+    showToastErr('Não consegui importar: ' + (e && e.message ? e.message : e)); return;
+  }
+  db = anterior;  // o banco do aparelho só sai depois da confirmação
+  const aplicar = async () => {
+    // Já, e não depois de gravar: a folha da confirmação acabou de fechar e o "voltar" dela
+    // ainda está a caminho; colapsar a pilha mais tarde somava os dois e saía do app.
+    colapsarPilha();
+    db = novo;
+    // A mídia do banco anterior sai junto com ele; a do backup entra. Numa transação só: se
+    // falhar (aparelho cheio), nada muda e o banco anterior volta.
+    // A cópia da nuvem chega sem mídia (manterMidia): as fotos que já estão no aparelho ficam.
+    if (!opts.manterMidia) {
+      try { await midiaSubstituirTudo(midia); }
+      catch (e) {
+        db = anterior;
+        showToastErr('Não consegui gravar as fotos do backup no aparelho: ' + (e && (e.name || e.message) || e)); return;
+      }
+      midiaEsquecerTudo();
+      midia.forEach(([ref, b]) => midiaUrls.set(ref, URL.createObjectURL(b)));
+    }
+    if (tirarMidiaDoBanco()) { try { db.run('VACUUM'); } catch (e) { /* só espaço */ } }  // .sqlite antigo traz a foto dentro do banco
+    limparMarcasPorId();
+    if (bkpPasta) bkpLs('espera', Date.now() + BKP_AUTO_INTERVALO);  // importou errado? a cópia de hoje do banco anterior ainda está na pasta
+    if (opts.depois) { try { await opts.depois(); } catch (e) { console.error('depois de importar', e); } }
+    persist(); persistNow();
+    renderAll();
+    agendarSyncPush(1000);
+    showToast(opts.feito ? opts.feito : midia.length ? 'Backup importado: banco e ' + plural(midia.length, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Banco importado.');
+  };
+  // Importar troca tudo, sem mesclar (revisão de 2026-11-24). Só não pergunta quando o aparelho
+  // ainda está só com os dados de exemplo: aí não há nada do corretor a perder.
+  let temDados = true;
+  try { temDados = !!localStorage.getItem('dados:alterado'); } catch (e) { /* na dúvida, pergunta */ }
+  if (!temDados) return aplicar();
+  confirmar('Substituir os dados deste aparelho?', opts.manterMidia
+    ? 'A cópia da nuvem' + (opts.quando ? ', de ' + opts.quando + ',' : '') + ' tem ' + resumo(vem) + '. Ela entra no lugar do que está aqui (' + resumo(aqui) +
+      ', com notas e agenda): nada é mesclado, e não dá pra desfazer. As fotos e os arquivos deste aparelho ficam.'
+    : 'O backup tem ' + resumo(vem) + '. Ele entra no lugar do que está aqui (' + resumo(aqui) +
+      ', com notas, agenda, fotos e arquivos): nada é mesclado, e não dá pra desfazer.',
+    'Substituir', aplicar, { exportar: true });
 }
 function importDb(evt) {
   const file = evt.target.files[0];
@@ -3505,57 +4030,8 @@ function importDb(evt) {
       try { ({ bytes, midia } = await lerBackupZip(bytes)); }
       catch (e) { showToastErr('Não consegui abrir o .zip: ' + (e && e.message ? e.message : e)); evt.target.value = ''; return; }
     }
-    // sql.js abre qualquer sequência de bytes sem reclamar e só falha na primeira query — e
-    // antes o persist() vinha ANTES da query, gravando lixo no IndexedDB e travando o boot.
-    if (String.fromCharCode(...bytes.slice(0, 15)) !== 'SQLite format 3') {
-      showToastErr('Esse arquivo não é um backup exportado pelo app (.zip ou .sqlite).'); evt.target.value = ''; return;
-    }
     evt.target.value = '';  // o arquivo já foi lido; escolher o mesmo de novo tem de disparar outra vez
-    const contar = () => ({ im: q("SELECT COUNT(*) n FROM imovel WHERE codigo NOT LIKE 'MK-%'")[0].n, ld: q('SELECT COUNT(*) n FROM lead')[0].n });
-    const resumo = c => plural(c.im, 'imóvel', 'imóveis') + ' e ' + plural(c.ld, 'lead', 'leads');
-    const anterior = db;
-    let novo, aqui, vem;
-    try {
-      aqui = contar();
-      db = novo = new SQL.Database(bytes);
-      runMigrations();  // export antigo (antes das colunas novas) precisa das mesmas migrações do boot
-      q('SELECT id FROM imovel LIMIT 1'); q('SELECT id FROM lead LIMIT 1');  // confere que é um banco deste app
-      vem = contar();
-    } catch (e) {
-      db = anterior;
-      showToastErr('Não consegui importar: ' + (e && e.message ? e.message : e)); return;
-    }
-    db = anterior;  // o banco do aparelho só sai depois da confirmação
-    const aplicar = async () => {
-      // Já, e não depois de gravar: a folha da confirmação acabou de fechar e o "voltar" dela
-      // ainda está a caminho; colapsar a pilha mais tarde somava os dois e saía do app.
-      colapsarPilha();
-      db = novo;
-      // A mídia do banco anterior sai junto com ele; a do backup entra. Numa transação só: se
-      // falhar (aparelho cheio), nada muda e o banco anterior volta.
-      try { await midiaSubstituirTudo(midia); }
-      catch (e) {
-        db = anterior;
-        showToastErr('Não consegui gravar as fotos do backup no aparelho: ' + (e && (e.name || e.message) || e)); return;
-      }
-      midiaEsquecerTudo();
-      midia.forEach(([ref, b]) => midiaUrls.set(ref, URL.createObjectURL(b)));
-      if (tirarMidiaDoBanco()) { try { db.run('VACUUM'); } catch (e) { /* só espaço */ } }  // .sqlite antigo traz a foto dentro do banco
-      limparMarcasPorId();
-      persist(); persistNow();
-      renderAll();
-      agendarSyncPush(1000);
-      showToast(midia.length ? 'Backup importado: banco e ' + plural(midia.length, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Banco importado.');
-    };
-    // Importar troca tudo, sem mesclar (revisão de 2026-11-24). Só não pergunta quando o aparelho
-    // ainda está só com os dados de exemplo: aí não há nada do corretor a perder.
-    let temDados = true;
-    try { temDados = !!localStorage.getItem('dados:alterado'); } catch (e) { /* na dúvida, pergunta */ }
-    if (!temDados) return aplicar();
-    confirmar('Substituir os dados deste aparelho?',
-      'O backup tem ' + resumo(vem) + '. Ele entra no lugar do que está aqui (' + resumo(aqui) +
-      ', com notas, agenda, fotos e arquivos): nada é mesclado, e não dá pra desfazer.',
-      'Substituir', aplicar, { exportar: true });
+    importarBytes(bytes, midia);
   };
   reader.readAsArrayBuffer(file);
 }
@@ -9735,7 +10211,7 @@ function mensagensDaVisita(id) {
 // lê aqui no aparelho os avisos já montados e mostra o texto. Nome, título, lugar e telefone
 // nunca saem do celular. O app guarda os avisos dos próximos PUSH_DIAS dias e manda os horários
 // de novo a cada mudança na agenda.
-const PUSH_SERVICO = { url: '', vapid: '' };   // preencher depois de publicar o serviço (push-servico/LEIA-ME.md)
+const PUSH_SERVICO = { url: 'https://ohubimob-avisos.ohubimob-avisos.workers.dev', vapid: '' };   // publicado em 2026-12-12; falta a chave VAPID dos avisos (push-servico/LEIA-ME.md)
 const PUSH_DIAS = 9;                            // o serviço aceita até 10 dias à frente
 const IDB_AVISOS = 'ohubimob-avisos';           // lido também pelo sw.js
 var syncPushTimer = null, syncPushFila = Promise.resolve();
