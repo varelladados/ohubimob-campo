@@ -1084,6 +1084,8 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
 
       <div id="hj-registrar"></div>
 
+      <div id="hj-relatorios"></div>
+
       <div id="hj-tarefas"></div>
 
       <h2 class="blk-title" id="hj-pend-title">Pendências</h2>
@@ -3359,9 +3361,13 @@ async function recomecarDoZeroNoBoot() {
   try { await idbClear(); } catch (e) { /* segue pro reload mesmo assim */ }
   location.reload();
 }
+// Apagar o aparelho não apaga a cópia na nuvem, de propósito: ela é o backup. A tela diz isso.
+function textoNuvemFica() {
+  return nuvemChave ? ' A cópia na nuvem não é apagada: este aparelho só para de enviar, e a chave de recuperação traz os dados de volta. Para apagá-la também, toque antes em "Desligar a cópia na nuvem", em Mais › Dados locais.' : '';
+}
 function confirmarReset() {
   confirmar('Recomeçar do zero?',
-    'Apaga tudo que está gravado neste aparelho — imóveis, leads, clientes, notas e arquivos — e volta aos dados iniciais. Não dá pra desfazer.',
+    'Apaga tudo que está gravado neste aparelho — imóveis, leads, clientes, notas e arquivos — e volta aos dados iniciais. Não dá pra desfazer.' + textoNuvemFica(),
     'Apagar tudo', resetDb, { exportar: true });
 }
 async function resetDb() {
@@ -4185,19 +4191,81 @@ async function enviarRelatorioProprietario(modo) {
   const r = relatorioProprietario(s.id, s.dias), nota = val('rp-nota');
   const texto = textoRelatorioProprietario(r, nota);
   if (modo === 'copy') {
-    try { await navigator.clipboard.writeText(texto); showToast('Relatório copiado.'); }
+    try { await navigator.clipboard.writeText(texto); showToast('Relatório copiado.'); marcarRelatorioEnviado(s.id); }
     catch (e) { showToastErr('Não consegui copiar automaticamente neste navegador.'); }
     return;
   }
   if (modo === 'pagina') {
     const nome = 'relatorio-' + String(r.im.codigo || r.im.id).replace(/[^\w-]+/g, '') + '-' + r.fim + '.html';
+    marcarRelatorioEnviado(s.id);
     return baixarArquivo(new Blob([htmlRelatorioProprietario(r, nota)], { type: 'text/html' }), nome);
   }
   if (navigator.share) {
-    try { await navigator.share({ title: 'Relatório do imóvel', text: texto }); } catch (e) { /* usuário cancelou */ }
+    try { await navigator.share({ title: 'Relatório do imóvel', text: texto }); marcarRelatorioEnviado(s.id); } catch (e) { /* usuário cancelou */ }
   } else {
     window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
+    marcarRelatorioEnviado(s.id);
   }
+}
+// ---------- lembrete de segunda: relatório do proprietário (plano A, 2026-12-12) ----------
+// Toda semana, a partir da segunda, o Hoje lista os imóveis da carteira que ainda não tiveram
+// relatório mandado na semana; tocar abre a prévia de 7 dias. Mandar, copiar ou baixar conta como
+// feito. As marcas ficam no banco (config), então vão junto no backup e na cópia na nuvem.
+// Às segundas às 9h sai também um aviso; com o "aviso com o app fechado" ligado, ele chega mesmo
+// com o app fechado. Lista a carteira ativa inteira, não só quem teve visita: semana sem visita
+// também é notícia para o proprietário. Amostra de mercado e imóvel de parceria ficam fora.
+const RP_HORA = '09:00';
+function segundaDe(ymd) { return somarDias(ymd, -((dataLocal(ymd).getDay() + 6) % 7)); }
+function rpLembreteLigado() { return cfg('rp:lembrete') !== '0'; }
+function rpEnviados() { try { return JSON.parse(cfg('rp:enviados') || '{}') || {}; } catch (e) { return {}; } }
+function imoveisParaRelatorio() {
+  return q(`SELECT * FROM imovel WHERE COALESCE(status,'ativo')='ativo' ORDER BY COALESCE(prioridade, 99), nome`)
+    .filter(im => !ehAmostraMercado(im) && !ehParceria(im));
+}
+function relatoriosDaSemana(hoje) {
+  hoje = hoje || todayISO(0);
+  const seg = segundaDe(hoje), env = rpEnviados();
+  return imoveisParaRelatorio().map(im => {
+    const r = relatorioProprietario(im.id, 7);
+    return { im, feito: (env[im.id] || '') >= seg, visitas: r ? r.feitas.length : 0 };
+  });
+}
+function marcarRelatorioEnviado(id) {
+  const env = rpEnviados(); env[id] = todayISO(0);
+  setCfg('rp:enviados', JSON.stringify(env));
+  renderRelatoriosHoje(); agendarSyncPush(500);
+}
+function adiarRelatoriosSemana() {
+  setCfg('rp:adiado', segundaDe(todayISO(0)));
+  renderRelatoriosHoje(); agendarSyncPush(500);
+  showToast('Fica para a próxima segunda.');
+}
+function cartaoRelatoriosHTML() {
+  if (!db || !rpLembreteLigado()) return '';
+  const hoje = todayISO(0);
+  if (cfg('rp:adiado') === segundaDe(hoje)) return '';
+  const lista = relatoriosDaSemana(hoje), falta = lista.filter(x => !x.feito), MAX = 5;
+  if (!falta.length) return '';
+  const feitos = lista.length - falta.length;
+  return `<h2 class="blk-title">Relatórios da semana</h2>
+    <p class="muted" style="margin:0 0 var(--s2)">${feitos ? feitos + ' de ' + lista.length + ' mandados. ' : ''}${falta.length > 1 ? 'Faltam ' : 'Falta '}${plural(falta.length, 'imóvel', 'imóveis')} da carteira. Toque para ver a prévia de 7 dias e mandar ao proprietário.</p>
+    ${falta.slice(0, MAX).map(x => `<button class="card card--tap row" onclick="abrirRelatorioDaSemana(${x.im.id})">
+      <span class="row__ico">${ico('casa')}</span>
+      <span class="row__main"><span class="row__t">${esc(nomeImovel(x.im))}</span>
+        <span class="row__s">${x.visitas ? plural(x.visitas, 'visita', 'visitas') + ' em 7 dias' : 'Sem visita em 7 dias'}</span></span>
+      ${ico('chevron', 'row__chev')}</button>`).join('')}
+    ${falta.length > MAX ? `<p class="muted" style="margin:var(--s1) 0 0">E mais ${falta.length - MAX}: abra o imóvel e toque em Relatório.</p>` : ''}
+    <button class="btn btn--ghost btn--block" onclick="adiarRelatoriosSemana()">Não esta semana</button>`;
+}
+function abrirRelatorioDaSemana(id) { relatorioProprietarioSheet(id, 7); }
+function renderRelatoriosHoje() { const box = document.getElementById('hj-relatorios'); if (box) box.innerHTML = cartaoRelatoriosHTML(); }
+// o aviso da segunda d (AAAA-MM-DD), ou null; na segunda de hoje, só se ainda falta algum
+function avisoRelatorioDe(d) {
+  if (!rpLembreteLigado() || dataLocal(d).getDay() !== 1 || cfg('rp:adiado') === d) return null;
+  const n = d === todayISO(0) ? relatoriosDaSemana(d).filter(x => !x.feito).length : imoveisParaRelatorio().length;
+  if (!n) return null;
+  const quando = dataHora(d, RP_HORA).getTime();
+  return { chave: 'relatorio:' + d, it: null, m: null, quando, ini: quando + 4 * 3600000, especial: 'relatorio', n };
 }
 // ---------- ficha de parceria ----------
 // Plano de oportunidades 2026-12-03 (S02), degrau manual da rede: o captador manda a ficha do
@@ -5220,6 +5288,7 @@ function renderHJ() {
       (aFazer.length > 6 ? `<button class="btn btn--ghost btn--block" onclick="setAgVisao('lista');go('ag')">Mais ${aFazer.length - 6} na agenda</button>` : '')
     : '';
   document.getElementById('hj-amanha').innerHTML = cartaoAmanhaHTML();
+  renderRelatoriosHoje();
 
   // prazo e canal descem pro subtítulo: à direita, o FAB cobria esse texto
   const MAX = 6;
@@ -6544,7 +6613,7 @@ async function salvarPin(modo) {
 }
 function confirmarApagarAparelho() {
   confirmar('Apagar todos os dados deste aparelho?',
-    'Apaga o banco (imóveis, leads, clientes, notas e arquivos), os rascunhos, a trava e as preferências deste aparelho. Não dá pra desfazer. O app volta a abrir com os dados de exemplo.',
+    'Apaga o banco (imóveis, leads, clientes, notas e arquivos), os rascunhos, a trava e as preferências deste aparelho. Não dá pra desfazer. O app volta a abrir com os dados de exemplo.' + textoNuvemFica(),
     'Apagar tudo', apagarAparelho, { exportar: true });
 }
 async function apagarAparelho() {
@@ -9013,6 +9082,7 @@ function lembretesPendentes() {
   // resumo de amanhã (C2)
   const hr = horaResumo();
   if (hr) { const quando = dataHora(hoje, hr).getTime(); out.push({ chave: 'resumo:' + hoje, it: null, m: null, quando, ini: quando + 4 * 3600000, especial: 'resumo' }); }
+  const rp = avisoRelatorioDe(hoje); if (rp) out.push(rp);
   Object.entries(lerLocalJSON(LEMB_ADIADOS, {})).forEach(([chave, a]) => {
     const it = itens.find(x => x.k === a.k && x.id === a.id);
     if (it) out.push({ chave, it, m: null, quando: a.quando, ini: inicio(it), adiado: true });
@@ -9028,7 +9098,7 @@ function verificarLembretes() {
     if (disparados[p.chave]) return;
     if (p.quando <= agora) {
       // aviso atrasado demais não ajuda: 15 min (o resumo aceita 1 h), ou algo que já começou há meia hora
-      if (agora - p.quando <= (p.especial === 'resumo' ? 60 : 15) * 60000 && agora - p.ini < 30 * 60000) dispararLembrete(p);
+      if (agora - p.quando <= (p.especial === 'resumo' || p.especial === 'relatorio' ? 60 : 15) * 60000 && agora - p.ini < 30 * 60000) dispararLembrete(p);
       disparados[p.chave] = agora;
       if (p.adiado) delete adiados[p.chave];
     } else if (!proximo || p.quando < proximo) proximo = p.quando;
@@ -9061,6 +9131,11 @@ function montarAviso(p, agora) {
     corpo = ocultar ? '' : r.itens.slice(0, 3).map(it => (it.diaInteiro ? 'dia inteiro' : it.hora) + ' ' + it.titulo).join(' · ');
     dados = { item: 'resumo' };
     acoes = r.itens.some(it => it.pessoas.some(x => x.telefone)) ? [{ action: 'confirmar', title: 'Confirmar com clientes' }, { action: 'abrir', title: 'Ver amanhã' }] : [{ action: 'abrir', title: 'Ver amanhã' }];
+  } else if (p.especial === 'relatorio') {
+    titulo = 'Segunda: relatório dos proprietários';
+    corpo = plural(p.n, 'imóvel da carteira espera', 'imóveis da carteira esperam') + ' o relatório da semana';
+    dados = { item: 'relatorio' };
+    acoes = [{ action: 'abrir', title: 'Ver no Hoje' }];
   } else {
     const it = p.it, tp = TIPOS_AGENDA[it.tipo] || TIPOS_AGENDA.reuniao;
     titulo = p.especial === 'sair' ? 'Hora de sair · ' + tp.curto + ' às ' + it.hora : tituloLembrete(p, agora);
@@ -9076,6 +9151,7 @@ async function dispararLembrete(p) {
   const m = montarAviso(p, Date.now()); if (!m) return;
   const toastAcao = p.especial === 'resumo'
     ? { label: m.acoes.length > 1 ? 'Confirmar' : 'Ver', fn: () => acaoLembrete('resumo', m.acoes.length > 1 ? 'confirmar' : 'abrir') }
+    : p.especial === 'relatorio' ? { label: 'Ver', fn: () => go('hj') }
     : { label: 'Abrir', fn: () => abrirItemAgenda(p.it.k, p.it.id) };
   if (podeNotificar() && Notification.permission === 'granted') {
     try {
@@ -9109,6 +9185,7 @@ function renderAgendaCfg() {
     <p class="muted" style="margin:0 0 var(--s2)">Sem esse serviço, o aviso garantido é o da agenda do celular: em cada compromisso, Lembrete › Pôr na agenda do celular.</p>
     <label class="lembrar"><input type="checkbox" ${cfg('notif:ocultar_nomes') === '1' ? 'checked' : ''} onchange="setCfg('notif:ocultar_nomes', this.checked ? '1' : '0');agendarSyncPush(500)"> Ocultar nomes nas notificações</label>
     <label class="lembrar"><input type="checkbox" ${cfg('agenda:aviso_sair') !== '0' ? 'checked' : ''} onchange="setCfg('agenda:aviso_sair', this.checked ? '1' : '0');verificarLembretes();agendarSyncPush(500)"> Avisar na hora de sair (quando dá pra calcular o caminho)</label>
+    <label class="lembrar"><input type="checkbox" ${rpLembreteLigado() ? 'checked' : ''} onchange="setCfg('rp:lembrete', this.checked ? '1' : '0');renderRelatoriosHoje();verificarLembretes();agendarSyncPush(500)"> Lembrar dos relatórios dos proprietários às segundas, 9h</label>
     <div class="field" style="margin-top:var(--s2)"><label for="cfg-resumo">Resumo de amanhã</label>
       <select id="cfg-resumo" onchange="setCfg('agenda:resumo_hora', this.value);renderHJ();verificarLembretes();agendarSyncPush(500)">
         ${[['off', 'desligado'], ['18:00', 'às 18h'], ['19:00', 'às 19h'], ['20:00', 'às 20h'], ['21:00', 'às 21h']].map(([v, t]) => `<option value="${v}" ${(hr || 'off') === v ? 'selected' : ''}>${t}</option>`).join('')}
@@ -9988,6 +10065,7 @@ function marcarVisitaConfirmada(id) {
 }
 // ações que chegam da notificação (lembrete, hora de sair e resumo)
 function acaoLembrete(item, acao, chave) {
+  if (item === 'relatorio') return go('hj');
   if (item === 'resumo') { if (acao === 'confirmar') return confirmarAmanhaSheet(); agData = todayISO(1); setAgVisao('dia'); return go('ag'); }
   if (acao === 'adiar') return adiarLembrete(item, chave);
   const [k, id] = String(item || '').split(':'); if (k && +id) abrirItemAgenda(k, +id);
@@ -10211,19 +10289,18 @@ function mensagensDaVisita(id) {
 // lê aqui no aparelho os avisos já montados e mostra o texto. Nome, título, lugar e telefone
 // nunca saem do celular. O app guarda os avisos dos próximos PUSH_DIAS dias e manda os horários
 // de novo a cada mudança na agenda.
-const PUSH_SERVICO = { url: 'https://ohubimob-avisos.ohubimob-avisos.workers.dev', vapid: '' };   // publicado em 2026-12-12; falta a chave VAPID dos avisos (push-servico/LEIA-ME.md)
+const PUSH_SERVICO = { url: 'https://ohubimob-avisos.ohubimob-avisos.workers.dev', vapid: 'BAGCtYYzJGhY3TUDIMDqU_ETBtB0sPuezxOzey142yx1W5tNtcT_tGi8_YQXxJU9j6AVGj5UJUw8pVvZWKiBhNs' };   // publicado em 2026-12-12; falta a chave VAPID dos avisos (push-servico/LEIA-ME.md)
 const PUSH_DIAS = 9;                            // o serviço aceita até 10 dias à frente
 const IDB_AVISOS = 'ohubimob-avisos';           // lido também pelo sw.js
 var syncPushTimer = null, syncPushFila = Promise.resolve();
 
 function servicoPush() {
-  // no computador de desenvolvimento dá pra apontar pro serviço local (push-servico/dev.mjs)
-  try {
-    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
-      const d = JSON.parse(localStorage.getItem('push:servico-dev') || 'null');
-      if (d && d.url && d.vapid) return d;
-    }
-  } catch (e) { /* segue */ }
+  // No computador de desenvolvimento só vale o serviço local (push-servico/dev.mjs): o publicado
+  // não aceita essa origem, e teste nenhum deve se inscrever nele (mesma regra de nuvemUrl).
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+    try { const d = JSON.parse(localStorage.getItem('push:servico-dev') || 'null'); return d && d.url && d.vapid ? d : null; }
+    catch (e) { return null; }
+  }
   return PUSH_SERVICO.url && PUSH_SERVICO.vapid ? PUSH_SERVICO : null;
 }
 function pushSuportado() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext; }
@@ -10315,6 +10392,7 @@ function avisosParaPush(agora) {
     const resumo = resumoDe(somarDias(d, 1), { semLocal: ocultarPush });
     if (resumo.itens.length || resumo.tarefas.length) out.push({ chave: 'resumo:' + d, it: null, m: null, quando, ini: quando + 4 * 3600000, especial: 'resumo', resumo });
   }
+  for (let i = 0; i < PUSH_DIAS; i++) { const rp = avisoRelatorioDe(somarDias(hoje, i)); if (rp && valeHorario(rp.quando)) out.push(rp); }
   Object.entries(lerLocalJSON(LEMB_ADIADOS, {})).forEach(([chave, a]) => {
     const it = itens.find(x => x.k === a.k && x.id === a.id);
     if (it && valeHorario(a.quando)) out.push({ chave, it, m: null, quando: a.quando, ini: inicio(it), adiado: true });

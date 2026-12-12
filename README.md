@@ -36,6 +36,7 @@ Use **Mais › Recomeçar do zero** pra limpar tudo e cadastrar os seus.
 ## Limitações desta versão
 
 - Os dados ficam **só neste aparelho**, a não ser que você ligue a **cópia na nuvem** (Mais › Dados locais). Ligada, uma cópia do banco sai do aparelho **já cifrada**, com uma chave que só você guarda: o serviço guarda um texto que não consegue ler. Fotos, áudios e arquivos não vão. Chave perdida é cópia perdida
+- Ligado o **aviso com o app fechado** (Mais › Agenda e avisos), saem do aparelho só os *horários* dos avisos e o endereço de notificação do navegador: nenhum nome, título, telefone ou local
 - Não há conta, login nem sincronização entre celulares (pra mover, use exportar/importar)
 - O texto extraído por OCR das fotos é **simulado** — a foto é real, a leitura automática ainda não
 - Geração de conteúdo por IA não está incluída

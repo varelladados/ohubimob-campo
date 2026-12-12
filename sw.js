@@ -18,7 +18,7 @@
 // pergunta a cada aba aberta se ela sabe se atualizar sozinha; quem não responder é
 // recarregado por fora (v6). Quem responder cuida do próprio reload — e só a página sabe
 // esperar a gravação pendente terminar e não atropelar um formulário sendo preenchido.
-const CACHE = 'ohubimob-campo-v40';  // v40: cópia cifrada na nuvem (2026-12-10); v39: backup automático numa pasta
+const CACHE = 'ohubimob-campo-v41';  // v41: lembrete de segunda dos relatórios (2026-12-12); v40: cópia cifrada na nuvem (2026-12-10); v39: backup automático numa pasta
 // v35: importar pede confirmação (e oferece exportar antes) quando o aparelho já tem dado do corretor (2026-11-26)
 // v33: títulos e negritos em peso 600 (2026-11-24)
 // v32: visual Leve em petróleo claro, ícone e atalhos novos (2026-11-24)
