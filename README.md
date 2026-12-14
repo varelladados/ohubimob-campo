@@ -25,6 +25,7 @@ Depois de instalado, funciona sem internet.
 - Calculadoras: financiamento, comissão e CMA (comparando com o próprio portfólio)
 - Exportar/importar o banco (`.sqlite`) pra levar os dados de um aparelho a outro
 - Backup automático numa pasta do aparelho (no Chrome) e **cópia na nuvem** opcional, cifrada no próprio aparelho
+- **Apagar de vez os dados de uma pessoa** (no fim da ficha): sai do aparelho, da lixeira e das cópias que o próprio app fez; arquivo exportado à mão fica por sua conta
 
 ## O que é inventado e o que é real
 

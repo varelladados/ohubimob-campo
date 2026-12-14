@@ -3560,6 +3560,8 @@ async function bkpAutoPermissao(pedir) {
 }
 function bkpAutoDevido() {
   try {
+    // depois de apagar de vez uma pessoa, a cópia nova não espera o intervalo
+    if (bkpLs('urgente')) return Date.now() > (+bkpLs('espera') || 0);
     const alt = +localStorage.getItem('dados:alterado') || 0; if (!alt) return false;
     const ult = +bkpLs('ultimo') || 0;
     // 'espera': depois de uma tentativa que falhou (não refaz o .zip a cada gravação) e depois
@@ -3595,10 +3597,11 @@ async function bkpAutoRodar(comToque, forcar) {
     const nomes = [];
     for await (const [n, h] of bkpPasta.entries()) if (h.kind === 'file' && BKP_AUTO_RE.test(n)) nomes.push(n);
     nomes.sort();  // data ISO no nome: ordem alfabética é a ordem do tempo
-    for (const n of nomes.slice(0, Math.max(0, nomes.length - BKP_AUTO_MANTER))) {
+    // "urgente": as cópias anteriores ainda têm quem foi apagado de vez; fica só a de agora
+    for (const n of nomes.slice(0, Math.max(0, nomes.length - (bkpLs('urgente') ? 1 : BKP_AUTO_MANTER)))) {
       try { await bkpPasta.removeEntry(n); } catch (e) { /* fica; some na próxima */ }
     }
-    bkpLs('ultimo', Date.now()); bkpLs('erro', null); bkpLs('espera', null);
+    bkpLs('ultimo', Date.now()); bkpLs('erro', null); bkpLs('espera', null); bkpLs('urgente', null);
     bkpEstado = 'ok';
     marcarBackupFeito();
     return true;
@@ -3646,7 +3649,7 @@ async function bkpAutoAgora() {
 async function bkpAutoDesligar(calado) {
   clearTimeout(bkpTimer);
   bkpPasta = null; bkpEstado = 'desligado';
-  ['pasta', 'ultimo', 'erro', 'espera'].forEach(k => bkpLs(k, null));
+  ['pasta', 'ultimo', 'erro', 'espera', 'urgente'].forEach(k => bkpLs(k, null));
   try { await idbSet('backup:pasta', null); } catch (e) { /* ok */ }
   renderBackup();
   if (!calado) showToast('Backup automático desligado. As cópias que já estão na pasta continuam lá.');
@@ -3771,6 +3774,7 @@ async function nuvemCarregar() {
 }
 function nuvemDevida() {
   try {
+    if (nuvemLs('urgente')) return Date.now() > (+nuvemLs('espera') || 0);  // alguém foi apagado de vez
     const alt = +localStorage.getItem('dados:alterado') || 0; if (!alt) return false;
     const ult = +nuvemLs('ultimo') || 0;
     return alt > ult && Date.now() - ult > NUVEM_INTERVALO && Date.now() > (+nuvemLs('espera') || 0);
@@ -3794,12 +3798,18 @@ async function nuvemEnviar(forcar) {
     const d = await nuvemDerivar(nuvemChave);
     const texto = nuvemB64u(await nuvemCifrar(d.cifra, db.export()));
     if (texto.length > NUVEM_MAX) throw new Error('o banco ficou grande demais para a cópia na nuvem');
-    const res = await fetch(url + '/v1/copia/' + d.id, { method: 'PUT', headers: { 'Content-Type': 'text/plain', 'Authorization': 'Bearer ' + d.segredo }, body: texto });
+    // "urgente" (alguém foi apagado de vez): o serviço fica só com esta versão, sem as anteriores
+    const unica = !!nuvemLs('urgente');
+    const res = await fetch(url + '/v1/copia/' + d.id + (unica ? '?unica=1' : ''), { method: 'PUT', headers: { 'Content-Type': 'text/plain', 'Authorization': 'Bearer ' + d.segredo }, body: texto });
     if (res.status === 429) throw new Error('acabou de sair uma cópia; espere dois minutos');
     if (res.status === 413) throw new Error('o banco ficou grande demais para a cópia na nuvem');
     if (res.status === 403) throw new Error('o serviço não reconheceu a chave deste aparelho');
     if (!res.ok) throw new Error(res.status === 503 ? 'o serviço está cheio ou fora do ar' : 'o serviço respondeu ' + res.status);
-    nuvemLs('ultimo', Date.now()); nuvemLs('erro', null); nuvemLs('espera', null);
+    if (unica) {
+      let dados = null; try { dados = await res.json(); } catch (e) { /* resposta sem corpo */ }
+      if (!dados || !dados.unica) { nuvemLs('ultimo', Date.now()); throw new Error('o serviço ainda guarda as cópias anteriores'); }
+    }
+    nuvemLs('ultimo', Date.now()); nuvemLs('erro', null); nuvemLs('espera', null); nuvemLs('urgente', null);
     return true;
   } catch (e) {
     console.error('cópia na nuvem', e);
@@ -3913,7 +3923,7 @@ async function nuvemDesligarDeVez() {
 async function nuvemDesligarLocal(calado) {
   clearTimeout(nuvemTimer);
   nuvemChave = null;
-  ['desde', 'ultimo', 'erro', 'espera'].forEach(k => nuvemLs(k, null));
+  ['desde', 'ultimo', 'erro', 'espera', 'urgente'].forEach(k => nuvemLs(k, null));
   try { await idbSet('copia:chave', null); } catch (e) { /* ok */ }
   renderBackup();
   if (!calado) showToast('Cópia na nuvem desligada neste aparelho.');
@@ -4731,7 +4741,8 @@ function detailClienteHTML(id) {
     <button class="btn btn--block" onclick="abrirCriar('cliente', ${id})">${ico('somar')}Criar algo ligado a este cliente</button>
     ${proximosDaPessoaHTML('cliente', id)}
     ${blocoLinhaDoTempo('cliente', id)}
-    ${botaoApagar('cliente', id, 'Apagar cliente')}`;
+    ${botaoApagar('cliente', id, 'Apagar cliente')}
+    ${botaoApagarDeVez('cliente', id)}`;
 }
 function detailCaptacaoHTML(id) {
   const c = q('SELECT * FROM captacao_lp WHERE id=?', [id])[0];
@@ -4749,7 +4760,8 @@ function detailCaptacaoHTML(id) {
     <button class="btn btn--block" onclick="captacaoVirarImovel(${id})">${ico('portfolio')}Virar imóvel do portfólio</button>
     ${proximosDaPessoaHTML('captacao', id)}
     ${blocoLinhaDoTempo('captacao', id)}
-    ${botaoApagar('captacao', id, 'Apagar captação')}`;
+    ${botaoApagar('captacao', id, 'Apagar captação')}
+    ${botaoApagarDeVez('captacao', id)}`;
 }
 function captacaoVirarImovel(id) {
   const c = q('SELECT * FROM captacao_lp WHERE id=?', [id])[0]; if (!c) return;
@@ -4848,7 +4860,8 @@ function detailLeadHTML(id) {
     <button class="btn btn--block" onclick="abrirCriar('lead', ${id})">${ico('somar')}Criar algo ligado a este lead</button>
     ${proximosDaPessoaHTML('lead', id)}
     ${blocoLinhaDoTempo('lead', id)}
-    ${botaoApagar('lead', id, 'Apagar lead')}`;
+    ${botaoApagar('lead', id, 'Apagar lead')}
+    ${botaoApagarDeVez('lead', id)}`;
 }
 function detailArquivoHTML(id) {
   const d = q('SELECT * FROM documento_carteira WHERE id=?', [id])[0];
@@ -6513,6 +6526,151 @@ function renderLixeira() {
         <span style="min-width:0"><b>${esc(r.rotulo || '')}</b><br><span class="row__s">${esc((APAGAVEIS[r.tabela] || {}).nome || r.tabela)} · apagado ${esc(fmtRelDate(r.apagado_em))}</span></span>
         <button class="btn btn--sm" onclick="restaurar(${r.id})">${ico('reset')}Restaurar</button></div>`).join('')
       : `<div class="empty">${ico('lixeira')}<p>A lixeira está vazia.</p></div>`);
+}
+
+// ---------- apagar de vez os dados de uma pessoa (plano de oportunidades, trilha 4) ----------
+// A lixeira guarda 30 dias e, vencida, deixa as notas e os arquivos (só solta o vínculo).
+// Isto é o contrário: quando a pessoa pede para sair, sai ela e tudo o que fala dela, sem
+// lixeira e sem Desfazer. A visita fica no histórico do imóvel, sem o nome (é o que o
+// relatório do proprietário conta), e as cópias que o próprio app fez são refeitas.
+function botaoApagarDeVez(tipo, id) {
+  return `<button class="btn btn--ghost btn--block" style="color:var(--danger)" onclick="apagarPessoaDeVezSheet('${tipo}', ${id})">${ico('lixeira')}Apagar de vez os dados desta pessoa</button>`;
+}
+function pessoaDeVezContas(tipo, id) {
+  const col = COLUNA_PESSOA[tipo], lead = tipo === 'lead';
+  const n = (sql, p) => { try { return q(sql, p)[0].n; } catch (e) { return 0; } };
+  return {
+    contatos: n(`SELECT COUNT(*) n FROM interacao WHERE ${col}=?`, [id]),
+    notas: n(`SELECT COUNT(*) n FROM nota WHERE ${col}=?` + (lead ? ' OR visita_id IN (SELECT id FROM visita WHERE lead_id=?)' : ''), lead ? [id, id] : [id]),
+    arquivos: tipo === 'captacao' ? 0 : n(`SELECT COUNT(*) n FROM documento_carteira WHERE ${col}=?`, [id]),
+    tarefas: n('SELECT COUNT(*) n FROM tarefa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]),
+    retornos: lead ? n('SELECT COUNT(*) n FROM sequencia_contato WHERE lead_id=?', [id]) : 0,
+    visitas: lead ? n('SELECT COUNT(*) n FROM visita WHERE lead_id=?', [id]) : 0,
+    marcada: n('SELECT COUNT(*) n FROM agenda_pessoa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id])
+  };
+}
+function pessoaDeVezLista(c) {
+  const partes = ['a ficha'];
+  if (c.contatos) partes.push(plural(c.contatos, 'contato registrado', 'contatos registrados'));
+  if (c.notas) partes.push(plural(c.notas, 'nota', 'notas') + ' (com foto e áudio)');
+  if (c.arquivos) partes.push(plural(c.arquivos, 'arquivo', 'arquivos'));
+  if (c.tarefas) partes.push(plural(c.tarefas, 'tarefa', 'tarefas'));
+  if (c.retornos) partes.push(plural(c.retornos, 'retorno marcado', 'retornos marcados'));
+  return partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0];
+}
+function apagarPessoaDeVezSheet(tipo, id) {
+  const tab = TABELA_PESSOA[tipo]; if (!tab) return;
+  const p = q(`SELECT id, nome FROM ${tab} WHERE id=?`, [id])[0]; if (!p) return;
+  const c = pessoaDeVezContas(tipo, id);
+  const linha = t => `<p class="muted" style="margin:0 0 var(--s3)">${t}</p>`;
+  openSheet(`
+    <h2 class="sheet__title" id="sheet-title">Apagar de vez os dados de ${esc(p.nome || 'esta pessoa')}?</h2>
+    ${linha('<b>Sai do aparelho, sem lixeira e sem Desfazer:</b> ' + esc(pessoaDeVezLista(c)) + '.')}
+    ${c.visitas ? linha('<b>Fica:</b> ' + esc(plural(c.visitas, 'visita', 'visitas')) + ' no histórico do imóvel, sem o nome da pessoa.') : ''}
+    ${c.marcada ? linha('Os compromissos em que ela estava marcada ficam, sem ela.') : ''}
+    ${bkpPasta ? linha('A cópia na pasta de backup é refeita agora, e as cópias automáticas anteriores, que ainda têm esta pessoa, saem da pasta.') : ''}
+    ${nuvemChave ? linha('A cópia na nuvem é trocada por uma nova, sem esta pessoa.') : ''}
+    ${linha('Arquivo que você exportou à mão, ou levou para outro lugar, o app não alcança: apague por lá.')}
+    <div class="btn-row">
+      <button class="btn btn--grow" onclick="closeSheet()">Cancelar</button>
+      <button class="btn btn--danger btn--grow" id="devez-ok" onclick="apagarPessoaDeVez('${tipo}', ${id})">Apagar de vez</button>
+    </div>`, { foco: false });
+}
+// O que está na lixeira e fala da pessoa sai junto; visita guardada dentro de um imóvel
+// apagado perde o nome, como as que estão no banco.
+function lixeiraSemPessoa(tipo, id, visitas) {
+  const col = COLUNA_PESSOA[tipo];
+  q('SELECT id, tabela, dados FROM lixeira').forEach(l => {
+    let p; try { p = JSON.parse(l.dados); } catch (e) { return; }
+    const r = p.row || {};
+    const dela = (l.tabela === tipo && r.id === id) || r[col] === id || (r.pessoa_tipo === tipo && r.pessoa_id === id)
+      || (r.visita_id != null && visitas.has(r.visita_id));
+    if (dela) { db.run('DELETE FROM lixeira WHERE id=?', [l.id]); return; }
+    let mudou = false;
+    (p.filhos || []).forEach(f => {
+      if (f[0] === 'agenda_pessoa') {
+        const fica = f[1].filter(x => !(x.pessoa_tipo === tipo && x.pessoa_id === id));
+        if (fica.length !== f[1].length) { f[1] = fica; mudou = true; }
+      } else if (f[0] === 'visita' && tipo === 'lead') {
+        f[1].forEach(x => { if (x.lead_id === id) { x.lead_id = null; x.proximo_passo = null; mudou = true; } });
+      }
+    });
+    if (mudou) db.run('UPDATE lixeira SET dados=? WHERE id=?', [JSON.stringify(p), l.id]);
+  });
+}
+async function apagarPessoaDeVez(tipo, id) {
+  const tab = TABELA_PESSOA[tipo], col = COLUNA_PESSOA[tipo]; if (!tab) return;
+  const p = q(`SELECT id, nome FROM ${tab} WHERE id=?`, [id])[0]; if (!p) return;
+  const botao = document.getElementById('devez-ok'); if (botao) botao.disabled = true;
+  const c = pessoaDeVezContas(tipo, id);
+  // tabelas que só o portal usa: o banco do campo as tem vazias, um .sqlite antigo pode não ter
+  const tenta = (sql, par) => { try { db.run(sql, par); } catch (e) { /* tabela ausente: nada a apagar */ } };
+  try {
+    db.run('BEGIN');
+    const visitas = new Set(tipo === 'lead' ? q('SELECT id FROM visita WHERE lead_id=?', [id]).map(v => v.id) : []);
+    if (tipo === 'lead') {
+      db.run('DELETE FROM nota WHERE visita_id IN (SELECT id FROM visita WHERE lead_id=?)', [id]);
+      db.run('UPDATE visita SET lead_id=NULL, proximo_passo=NULL WHERE lead_id=?', [id]);
+      db.run('DELETE FROM sequencia_contato WHERE lead_id=?', [id]);
+      tenta('DELETE FROM clausula WHERE documento_id IN (SELECT id FROM documento WHERE lead_id=?)', [id]);
+      tenta('UPDATE comissao SET documento_id=NULL WHERE documento_id IN (SELECT id FROM documento WHERE lead_id=?)', [id]);
+      tenta('DELETE FROM proposta WHERE lead_id=?', [id]);
+      tenta('DELETE FROM documento WHERE lead_id=?', [id]);
+      tenta('DELETE FROM pos_venda_evento WHERE lead_id=?', [id]);
+    }
+    db.run(`DELETE FROM interacao WHERE ${col}=?`, [id]);
+    db.run(`DELETE FROM nota WHERE ${col}=?`, [id]);
+    if (tipo !== 'captacao') {
+      db.run(`UPDATE checklist_item SET documento_id=NULL WHERE documento_id IN (SELECT id FROM documento_carteira WHERE ${col}=?)`, [id]);
+      db.run(`DELETE FROM documento_carteira WHERE ${col}=?`, [id]);
+    }
+    if (tipo !== 'cliente') db.run(`DELETE FROM qualificacao_resposta WHERE ${col}=?`, [id]);
+    db.run('DELETE FROM agenda_pessoa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]);
+    db.run('DELETE FROM tarefa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]);
+    db.run(`DELETE FROM ${tab} WHERE id=?`, [id]);
+    lixeiraSemPessoa(tipo, id, visitas);
+    db.run('COMMIT');
+  } catch (e) {
+    try { db.run('ROLLBACK'); } catch (_) { /* ok */ }
+    if (botao) botao.disabled = false;
+    return showToastErr('Não consegui apagar: ' + (e.message || e));
+  }
+  // linha apagada continua legível nas páginas livres do arquivo do banco, que é o que vai
+  // para as cópias; o VACUUM reescreve o arquivo sem elas
+  try { db.run('VACUUM'); } catch (e) { /* segue: a linha saiu, só o arquivo não encolheu */ }
+  // rascunho de formulário aberto a partir da ficha dela
+  try {
+    Object.keys(localStorage).filter(k => k.indexOf('rascunho:v1:') === 0 && k.slice(-(tipo.length + 1 + String(id).length)) === tipo + '-' + id)
+      .forEach(k => localStorage.removeItem(k));
+  } catch (e) { /* sem storage */ }
+  persist();
+  renderAll();
+  if (viewAtual === 'lixo') renderLixeira();
+  // as cópias que o app fez ainda têm a pessoa: a marca "urgente" fica até a cópia nova sair
+  const res = { pasta: null, nuvem: null };
+  if (bkpPasta) bkpLs('urgente', 1);
+  if (nuvemChave) nuvemLs('urgente', 1);
+  try { await persistNow(); } catch (e) { /* a próxima gravação leva */ }
+  try { await limparMidiaSolta(); } catch (e) { /* a limpeza do próximo boot leva */ }
+  if (bkpPasta) res.pasta = await bkpAutoRodar(true, true);
+  if (nuvemChave) res.nuvem = await nuvemEnviar(true);
+  pessoaApagadaSheet(p.nome, c, res);
+}
+function pessoaApagadaSheet(nome, c, res) {
+  const linha = t => `<p class="muted" style="margin:0 0 var(--s3)">${t}</p>`;
+  const primeiro = String(nome || '').trim().split(/\s+/)[0] || '';
+  window.__devezBusca = () => { buscaTermo = primeiro; abrirBusca(); };
+  openSheet(`
+    <h2 class="sheet__title" id="sheet-title">Dados apagados</h2>
+    ${linha('Saiu do aparelho: ' + esc(pessoaDeVezLista(c)) + '.')}
+    ${c.visitas ? linha(esc(plural(c.visitas, 'visita ficou', 'visitas ficaram')) + ' no histórico do imóvel, sem o nome.') : ''}
+    ${res.pasta === true ? linha('A pasta de backup ficou só com a cópia de agora.') : ''}
+    ${res.pasta === false ? linha('<b>Não consegui refazer a cópia da pasta de backup.</b> As cópias que estão lá ainda têm esta pessoa. O app tenta de novo sozinho; ou grave agora em Mais › Dados locais.') : ''}
+    ${res.nuvem === true ? linha('A cópia na nuvem foi trocada.') : ''}
+    ${res.nuvem === false ? linha('<b>A cópia na nuvem ainda não foi trocada</b> (' + esc(nuvemLs('erro') || 'erro ao enviar') + '). O app tenta de novo sozinho.') : ''}
+    ${linha('Arquivo exportado à mão o app não alcança: apague por lá.')}
+    ${primeiro ? `<button class="btn btn--block" style="margin-bottom:var(--s2)" onclick="window.__devezBusca()">${ico('busca')}Procurar "${esc(primeiro)}" no que ficou</button>` : ''}
+    <button class="btn btn--block sheet__close" onclick="closeSheet()">Fechar</button>`, { foco: false });
 }
 
 // ---------- trava por PIN e apagar dados (B13) ----------
