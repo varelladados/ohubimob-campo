@@ -1337,18 +1337,6 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
       </div>
     </section>
 
-    <!-- ============================ CLIENTES ============================ -->
-    <section class="panel" id="panel-cli">
-      <button class="btn btn--primary btn--block" style="margin-bottom:var(--s3)" onclick="openForm('cliente')">
-        <svg class="ic" aria-hidden="true"><use href="#i-somar"/></svg>Novo cliente
-      </button>
-      <label class="search">
-        <svg class="ic" aria-hidden="true"><use href="#i-busca"/></svg>
-        <input id="cli-search" placeholder="Buscar cliente..." oninput="renderCLI()" aria-label="Buscar cliente">
-      </label>
-      <div id="cli-list"></div>
-    </section>
-
     <!-- ============================ LIXEIRA (B12) ============================ -->
     <section class="panel" id="panel-lixo">
       <div id="lixo-body"></div>
@@ -1772,8 +1760,17 @@ const SCHEMA_MIGRATIONS = [
   // captou, o CRECI, o percentual e a regra, em JSON (vazio no imóvel da própria carteira)
   `ALTER TABLE imovel ADD COLUMN parceria TEXT`
 ];
+// Coluna repetida é o esperado (a lista roda inteira a cada abertura). Qualquer outro erro era
+// engolido junto: agora fica em migracaoErros, e o boot avisa.
+let migracaoErros = [];
 function runMigrations() {
-  SCHEMA_MIGRATIONS.forEach(sql => { try { db.run(sql); } catch (e) { /* coluna já existe — ok */ } });
+  migracaoErros = [];
+  SCHEMA_MIGRATIONS.forEach(sql => {
+    try { db.run(sql); } catch (e) {
+      const m = String(e && e.message || e);
+      if (!/duplicate column name/i.test(m)) { migracaoErros.push(m + ' | ' + sql.slice(0, 80)); console.warn('migração', m, sql); }
+    }
+  });
   try { semearMensagensProntas(); } catch (e) { /* segue sem as mensagens padrão */ }
 }
 
@@ -2997,7 +2994,7 @@ function salvarCliente() {
     [nome, val('fcli-telefone'), val('fcli-email'), val('fcli-tipo'), val('fcli-obs')]);
   limparRascunho();
   closeSheet();
-  renderCLI(); renderCR();
+  renderCR();
   showToast('Cliente salvo.', { label: 'Abrir', fn: () => openDetail('cliente', id) });
 }
 function salvarVisita() {
@@ -3356,6 +3353,7 @@ async function boot() {
   }
   if (pinSalvo()) travar();
   document.getElementById('boot-screen').classList.add('hidden');
+  if (migracaoErros.length) showToastErr('Parte do banco não foi atualizada. Seus dados continuam aqui: exporte uma cópia em Mais › Dados locais.');
 }
 async function recomecarDoZeroNoBoot() {
   try { await idbClear(); } catch (e) { /* segue pro reload mesmo assim */ }
@@ -5067,14 +5065,13 @@ function salvarNotaTexto() {
 function onCameraCapture(evt) {
   const file = evt.target.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    currentCameraDataUrl = reader.result;
+  // 1600 px, como no checklist: documento continua legível e o backup não carrega a foto inteira
+  reduzirImagem(file, 1600, 0.85).then(url => {
+    currentCameraDataUrl = url;
     const img = document.getElementById('cam-preview');
-    img.src = currentCameraDataUrl;
+    img.src = url;
     img.style.display = 'block';
-  };
-  reader.readAsDataURL(file);
+  }).catch(() => showToastErr('Não consegui ler a foto.'));
 }
 function limparCamera() {
   currentCameraDataUrl = null;
@@ -5592,34 +5589,6 @@ function renderCART() {
   }).join('') || `<div class="empty">${ico('pasta')}<p>Nenhum imóvel à venda.</p></div>`;
 }
 
-// ---------- render: CLIENTES ----------
-function renderCLI() {
-  const term = (document.getElementById('cli-search').value || '').toLowerCase();
-  let rows = q(`SELECT * FROM cliente ORDER BY criado_em DESC`);
-  if (term) rows = rows.filter(r => (r.nome || '').toLowerCase().includes(term));
-  const tipoPill = { 'Comprador': 'ok', 'Proprietário': 'brand', 'Ex-cliente': 'ok' };
-  document.getElementById('cli-list').innerHTML = rows.length ? rows.map(c => {
-    const tel = esc(c.telefone || '');
-    return `<div class="card">
-      <button class="row" onclick="openDetail('cliente', ${c.id})" style="margin-bottom:var(--s2)">
-        <span class="row__ico">${ico('pessoa')}</span>
-        <span class="row__main"><span class="row__t">${esc(c.nome)}</span>
-          <span class="row__s">${esc(c.observacoes || '')}</span></span>
-        ${ico('chevron', 'row__chev')}
-      </button>
-      <div class="between" style="margin-bottom:var(--s2)">
-        <span class="pill ${tipoPill[c.tipo] || ''}">${esc((c.tipo || '').toLowerCase())}</span>
-        ${phoneChipHTML(c.telefone)}
-      </div>
-      <div class="btn-row">
-        <button class="btn btn--sm btn--grow" data-tel="${tel}" onclick="ligar(this.dataset.tel)">${ico('telefone')}Ligar</button>
-        <button class="btn btn--sm btn--grow btn--ok" data-tel="${tel}" onclick="abrirWhats(this.dataset.tel)">${ico('conversa')}WhatsApp</button>
-      </div>
-    </div>`;
-  }).join('') : `<div class="empty">${ico('pessoa')}<p>Nenhum cliente cadastrado.</p>
-      <button class="btn btn--sm" onclick="openForm('cliente')">Cadastrar um</button></div>`;
-}
-
 // ---------- calculadoras ----------
 function cCalcFin() {
   const valor = numOuZero(val('c-fin-valor'));
@@ -6078,14 +6047,12 @@ function notaNoRegistro(tipo, id, modo) {
 let fotoVisitaDataUrl = null;
 function onFotoVisita(evt) {
   const f = evt.target.files[0]; if (!f) return;
-  const r = new FileReader();
-  r.onload = () => {
-    fotoVisitaDataUrl = r.result;
+  reduzirImagem(f, 1600, 0.85).then(url => {
+    fotoVisitaDataUrl = url;
     const img = document.getElementById('vcam-preview');
     if (img) { img.src = fotoVisitaDataUrl; img.style.display = 'block'; }
     const b = document.getElementById('vcam-salvar'); if (b) b.disabled = false;
-  };
-  r.readAsDataURL(f);
+  }).catch(() => showToastErr('Não consegui ler a foto.'));
 }
 function salvarFotoVisita() {
   if (!fotoVisitaDataUrl) return;
@@ -11015,7 +10982,7 @@ function modeloOQueLevarHTML(it) {
 
 
 function renderAll() {
-  renderHJ(); renderAG(); renderCR(); renderVI(); renderNT(); renderCART(); renderCLI();
+  renderHJ(); renderAG(); renderCR(); renderVI(); renderNT(); renderCART();
   renderCalcImovelSelect(); cCalcFin(); cCalcCom(); cCalcITBI(); renderCamLinkSelects(); renderInstallBox(); marcarMapaApp();
   atualizarSino(); marcarTamanhoTexto(); marcarVisual(); renderPerfil(); renderTrava(); renderBackup(); renderAgendaCfg(); verificarLembretes();
   const n = q('SELECT COUNT(*) c FROM imovel')[0].c;
