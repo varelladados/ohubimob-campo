@@ -18,7 +18,7 @@
 // pergunta a cada aba aberta se ela sabe se atualizar sozinha; quem não responder é
 // recarregado por fora (v6). Quem responder cuida do próprio reload — e só a página sabe
 // esperar a gravação pendente terminar e não atropelar um formulário sendo preenchido.
-const CACHE = 'ohubimob-campo-v43';  // v43: foto das Notas e da visita reduzida, erro de migração avisa (2026-12-16); v42: apagar de vez os dados de uma pessoa (2026-12-14); v41: lembrete de segunda dos relatórios (2026-12-12); v40: cópia cifrada na nuvem (2026-12-10); v39: backup automático numa pasta
+const CACHE = 'ohubimob-campo-v44';  // v44: nome da Captação sai da ficha de parceria, telas do campo cabem a 360 px (2026-12-17); Agenda: arrastar com conflito, "dia 31", Desfazer da série e aviso ao remarcar visita; versão do esquema gravada no banco e arquivo antigo do portal abre inteiro (2026-12-17), marcadores da build pública e distância numa função só (2026-12-16); v43: foto das Notas e da visita reduzida, erro de migração avisa (2026-12-16); v42: apagar de vez os dados de uma pessoa (2026-12-14); v41: lembrete de segunda dos relatórios (2026-12-12); v40: cópia cifrada na nuvem (2026-12-10); v39: backup automático numa pasta
 // v35: importar pede confirmação (e oferece exportar antes) quando o aparelho já tem dado do corretor (2026-11-26)
 // v33: títulos e negritos em peso 600 (2026-11-24)
 // v32: visual Leve em petróleo claro, ícone e atalhos novos (2026-11-24)

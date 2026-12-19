@@ -824,6 +824,19 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
 
   /* ======================= rodada 36 — agenda (lote C1) ======================= */
   .chip-row--wrap { flex-wrap: wrap; overflow: visible; }
+  /* rótulo longo quebra dentro do chip em vez de empurrar a tela pro lado */
+  .chip-row--wrap > .chip, .chip-row[style*="flex-wrap:wrap"] > .chip { flex: 0 1 auto; max-width: 100%; text-align: left; padding-top: var(--s1); padding-bottom: var(--s1); }
+  /* os três tipos de pessoa numa linha só, a partir de 360 px */
+  #cr-tipos { gap: var(--s1); }
+  #cr-tipos > .chip { flex: 1 1 auto; justify-content: center; padding-left: var(--s2); padding-right: var(--s2); }
+  /* .row zera o espaço interno; quando o próprio cartão é a linha, ele volta */
+  .card.row { padding: var(--s3); }
+  /* lista de opções com ícone dentro da folha: só dos lados, para a folha não crescer */
+  .sheet .card.row:has(> .row__ico) { padding-top: 0; padding-bottom: 0; }
+  .link { text-align: inherit; }
+  /* tela com voltar: sem a marca e com "salvo" só no ponto, o título cabe; offline e salvando seguem escritos */
+  #top-back:not([hidden]) ~ .topbar__mark { display: none; }
+  #top-back:not([hidden]) ~ .topbar__state:not(.is-off):not(.is-busy) #top-state-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* grade de ações: sem min-width 0 o rótulo longo ("Não aconteceu") empurra o último botão pra fora da tela */
   .acoes-2 > .btn, .acoes-3 > .btn { min-width: 0; padding-left: var(--s2); padding-right: var(--s2); }
   .ag-topo { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-bottom: var(--s3); }
@@ -1119,8 +1132,8 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
         <svg class="ic" aria-hidden="true"><use href="#i-busca"/></svg>
         <input id="cr-search" placeholder="Buscar nome, telefone ou bairro" oninput="renderCR()" aria-label="Buscar pessoa" autocomplete="off">
       </label>
-      <div class="chip-row" id="cr-tipos" role="group" aria-label="Tipo de pessoa"></div>
-      <div class="chip-row" id="cr-chips"></div>
+      <div class="chip-row chip-row--wrap" id="cr-tipos" role="group" aria-label="Tipo de pessoa"></div>
+      <div class="chip-row chip-row--wrap" id="cr-chips"></div>
       <div id="cr-list"></div>
     </section>
 
@@ -1765,13 +1778,17 @@ const SCHEMA_MIGRATIONS = [
 let migracaoErros = [];
 function runMigrations() {
   migracaoErros = [];
+  try { migrarInteracaoAntiga(); } catch (e) { migracaoErros.push('interacao: ' + (e && e.message || e)); }
+  completarEsquema(db, [SCHEMA_SQL].concat(SCHEMA_MIGRATIONS.filter(sql => /^CREATE TABLE/.test(sql))).join(';'));
   SCHEMA_MIGRATIONS.forEach(sql => {
     try { db.run(sql); } catch (e) {
       const m = String(e && e.message || e);
       if (!/duplicate column name/i.test(m)) { migracaoErros.push(m + ' | ' + sql.slice(0, 80)); console.warn('migração', m, sql); }
     }
   });
+  try { migrarNotaVozAntiga(); } catch (e) { migracaoErros.push('nota_voz: ' + (e && e.message || e)); }
   try { semearMensagensProntas(); } catch (e) { /* segue sem as mensagens padrão */ }
+  marcarEsquema(db);
 }
 
 const STAGE_LABELS = { novo: 'Novo', contato: 'Contato', visita: 'Visita', proposta: 'Proposta', fechado: 'Fechado', descartado: 'Descartado' };
@@ -2198,7 +2215,13 @@ function fmtRelDate(iso) {
   const dias = Math.round((dataLocal(todayISO(0)) - dataLocal(d)) / 86400000);
   return dias >= 0 ? dias + ' dias atrás' : fmtDataCurta(d);
 }
-function fmtKm(km) { return km == null ? '' : (km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1).replace('.', ',') + ' km'); }
+// Abaixo de 1 km, de 50 em 50 m: é linha reta entre posições de GPS, "437 m" prometeria uma precisão
+// que não existe. Uma função só para os dois apps (2026-12-16; antes cada um tinha a sua).
+function fmtKm(km) {
+  if (km == null) return '';
+  const m = Math.round(km * 1000 / 50) * 50;
+  return m < 1000 ? m + ' m' : km.toFixed(1).replace('.', ',') + ' km';
+}
 function nomeImovel(r) { return (r.codigo ? r.codigo + ' · ' : '') + (r.nome || r.imovel_nome || ''); }
 
 // ---------- dinheiro em português ----------
@@ -2440,7 +2463,7 @@ const VIEWS = {
   visita: { t: 'Visita',        tab: 'ag',   back: 'ag', render: () => renderVisita() },
   rota:   { t: 'Rota do dia',   tab: 'ag',   back: 'ag', render: () => renderRota() },
   lixo:   { t: 'Lixeira',       tab: 'mais', back: 'mais', render: () => renderLixeira() },
-  msgs:   { t: 'Mensagens prontas', tab: 'mais', back: 'mais', render: () => renderMensagens() }
+  msgs:   { t: 'Mensagens', tab: 'mais', back: 'mais', render: () => renderMensagens() }
 };
 let viewAtual = 'hj';
 // ---------- histórico (rodada 33, A2) ----------
@@ -3495,6 +3518,89 @@ function precisaBackup() {
     return Date.now() - base > (ult ? 7 : 1) * 86400000;
   } catch (e) { return false; }
 }
+// Versão do esquema (2026-12-17): um número só para os dois apps, gravado dentro do arquivo do
+// banco (PRAGMA user_version). As migrações continuam condicionais e rodam sempre; o número serve
+// para saber, ao importar, que o arquivo saiu de uma versão mais nova do que a deste app. Nunca
+// diminui: passar por um app velho não faz o banco parecer velho. 0 = de antes do número.
+// Mudou tabela ou coluna em qualquer um dos dois apps? Some 1 aqui (a suíte `esquema` cobra).
+const ESQUEMA_VERSAO = 1;
+function esquemaDe(banco) { return banco.exec('PRAGMA user_version')[0].values[0][0]; }
+function marcarEsquema(banco) { if (esquemaDe(banco) < ESQUEMA_VERSAO) banco.run('PRAGMA user_version = ' + ESQUEMA_VERSAO); }
+const AVISO_ESQUEMA_NOVO = 'Atenção: este arquivo foi gravado por uma versão mais nova do que a que está aberta aqui. ' +
+  'O melhor é cancelar, atualizar o app e importar de novo. Nada do arquivo se perde, mas parte dele pode não aparecer. ';
+// Arquivo antigo do outro app pode não ter tabela ou coluna do esquema de fábrica deste: o que
+// falta nasce aqui, vazio. Menos imovel e lead: sem elas o arquivo não é deste sistema, e a
+// importação tem de recusar em vez de abrir um banco vazio.
+function completarEsquema(banco, fabrica) {
+  const ref = new SQL.Database();
+  const colunas = (b, t) => ((b.exec(`PRAGMA table_info("${t}")`)[0] || {}).values || []);
+  try {
+    ref.run(fabrica);
+    ref.exec("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")[0].values.forEach(([t, sql]) => {
+      const tem = colunas(banco, t).map(c => c[1]);
+      if (!tem.length) { if (t !== 'imovel' && t !== 'lead') banco.run(sql); return; }
+      // o SQLite não aceita acrescentar coluna com padrão calculado (CURRENT_TIMESTAMP): vai sem ele
+      colunas(ref, t).filter(c => !tem.includes(c[1])).forEach(c => banco.run(`ALTER TABLE "${t}" ADD COLUMN "${c[1]}" ${c[2]}`
+        + (c[4] != null && !/^CURRENT_/i.test(c[4]) ? ' DEFAULT ' + c[4] : '')));
+    });
+  } finally { ref.close(); }
+}
+// interacao do portal era (lead_id, data, canal, nota); a do campo (e a unificada) é
+// (lead_id, cliente_id, captacao_id, tipo, resultado, texto, criado_em, humor, sinais,
+// impressao, imovel_id, visita_id). SQLite não renomeia coluna com segurança em toda
+// versão — cria a tabela nova, copia linha a linha, confere a contagem, e só então troca.
+// Roda uma vez só: se a tabela já tem "criado_em", a migração já aconteceu.
+function normalizarCanalAntigo(txt) {
+  const t = String(txt || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  if (/ligac|telefone|liguei|\bcall\b/.test(t)) return 'ligacao';
+  if (/whats|wpp|\bzap\b/.test(t)) return 'whatsapp';
+  if (/presencial|pessoal|visita|reuniao/.test(t)) return 'pessoalmente';
+  return txt || null; // sem um padrão conhecido: mantém o texto original, nada se perde
+}
+function migrarInteracaoAntiga() {
+  let cols;
+  try { cols = db.exec("PRAGMA table_info(interacao)")[0].values.map(r => r[1]); } catch (e) { return; }
+  if (!cols.includes('data') || cols.includes('criado_em')) return; // sem tabela antiga, ou já migrada
+  const linhas = q('SELECT * FROM interacao');
+  try {
+    db.run('BEGIN');
+    db.run(`CREATE TABLE interacao_novo (id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER, cliente_id INTEGER,
+      captacao_id INTEGER, tipo TEXT, resultado TEXT, texto TEXT, criado_em TEXT,
+      humor INTEGER, sinais TEXT, impressao TEXT, imovel_id INTEGER, visita_id INTEGER)`);
+    linhas.forEach(r => db.run(`INSERT INTO interacao_novo (id, lead_id, tipo, texto, criado_em) VALUES (?,?,?,?,?)`,
+      [r.id, r.lead_id, normalizarCanalAntigo(r.canal), r.nota, r.data]));
+    const depois = q('SELECT COUNT(*) n FROM interacao_novo')[0].n;
+    if (depois !== linhas.length) throw new Error('contagem não bateu: ' + linhas.length + ' → ' + depois);
+    db.run('DROP TABLE interacao');
+    db.run('ALTER TABLE interacao_novo RENAME TO interacao');
+    db.run('COMMIT');
+    return true;
+  } catch (e) {
+    try { db.run('ROLLBACK'); } catch (_) { /* ok */ }
+    console.error('migração de interacao adiada (tenta de novo na próxima abertura):', e && e.message);
+    return false;
+  }
+}
+// nota_voz do portal é texto (digitado ou transcrito, nunca áudio de verdade) — vira uma
+// nota comum, modo 'texto', ligada à visita. Desde 2026-12-17 a tela grava direto em `nota`;
+// aqui só se leva o que ficou na coluna antiga, que é esvaziada (a coluna em si fica: SQLite
+// não a remove com segurança em toda versão). Texto diferente do que já está nas notas da
+// visita entra como nota a mais: não dá para saber qual é o mais novo, e nada se perde.
+function migrarNotaVozAntiga() {
+  let cols;
+  try { cols = db.exec("PRAGMA table_info(visita)")[0].values.map(r => r[1]); } catch (e) { return; }
+  if (!cols.includes('nota_voz')) return;
+  const linhas = q("SELECT id, lead_id, imovel_id, data, nota_voz FROM visita WHERE nota_voz IS NOT NULL AND nota_voz != ''");
+  let migrou = false;
+  linhas.forEach(v => {
+    const ja = q("SELECT texto FROM nota WHERE visita_id=? AND modo='texto'", [v.id]).some(n => String(n.texto || '').trim() === v.nota_voz.trim());
+    if (!ja) db.run(`INSERT INTO nota (modo, contexto, referencia, texto, visita_id, lead_id, imovel_id, criado_em) VALUES ('texto','visita',?,?,?,?,?,?)`,
+      ['Visita ' + (v.data || ''), v.nota_voz, v.id, v.lead_id, v.imovel_id, v.data || agoraISO()]);
+    db.run('UPDATE visita SET nota_voz=NULL WHERE id=?', [v.id]);
+    migrou = true;
+  });
+  return migrou;
+}
 // nucleo-backup:fim
 function renderBackup() {
   const info = document.getElementById('backup-info'); if (info) info.textContent = textoUltimoBackup();
@@ -3983,10 +4089,11 @@ async function importarBytes(bytes, midia, opts) {
   const contar = () => ({ im: q("SELECT COUNT(*) n FROM imovel WHERE codigo NOT LIKE 'MK-%'")[0].n, ld: q('SELECT COUNT(*) n FROM lead')[0].n });
   const resumo = c => plural(c.im, 'imóvel', 'imóveis') + ' e ' + plural(c.ld, 'lead', 'leads');
   const anterior = db;
-  let novo, aqui, vem;
+  let novo, aqui, vem, maisNovo;
   try {
     aqui = contar();
     db = novo = new SQL.Database(bytes);
+    maisNovo = esquemaDe(novo) > ESQUEMA_VERSAO;
     runMigrations();  // export antigo (antes das colunas novas) precisa das mesmas migrações do boot
     q('SELECT id FROM imovel LIMIT 1'); q('SELECT id FROM lead LIMIT 1');  // confere que é um banco deste app
     vem = contar();
@@ -4025,12 +4132,12 @@ async function importarBytes(bytes, midia, opts) {
   // ainda está só com os dados de exemplo: aí não há nada do corretor a perder.
   let temDados = true;
   try { temDados = !!localStorage.getItem('dados:alterado'); } catch (e) { /* na dúvida, pergunta */ }
-  if (!temDados) return aplicar();
-  confirmar('Substituir os dados deste aparelho?', opts.manterMidia
+  if (!temDados && !maisNovo) return aplicar();
+  confirmar('Substituir os dados deste aparelho?', (maisNovo ? AVISO_ESQUEMA_NOVO : '') + (opts.manterMidia
     ? 'A cópia da nuvem' + (opts.quando ? ', de ' + opts.quando + ',' : '') + ' tem ' + resumo(vem) + '. Ela entra no lugar do que está aqui (' + resumo(aqui) +
       ', com notas e agenda): nada é mesclado, e não dá pra desfazer. As fotos e os arquivos deste aparelho ficam.'
     : 'O backup tem ' + resumo(vem) + '. Ele entra no lugar do que está aqui (' + resumo(aqui) +
-      ', com notas, agenda, fotos e arquivos): nada é mesclado, e não dá pra desfazer.',
+      ', com notas, agenda, fotos e arquivos): nada é mesclado, e não dá pra desfazer.'),
     'Substituir', aplicar, { exportar: true });
 }
 function importDb(evt) {
@@ -4102,6 +4209,7 @@ function semDadoPessoal(texto) {
   const partes = new Set();
   const somar = sql => { try { q(sql).forEach(r => String(r.nome || '').split(/[\s,.;]+/).forEach(p => { if (p.length >= 3) { partes.add(p); partes.add(semAcento(p)); } })); } catch (e) { /* tabela ausente */ } };
   somar('SELECT nome FROM lead'); somar('SELECT nome FROM cliente'); somar('SELECT nome FROM agenda_pessoa');
+  somar('SELECT nome FROM captacao_lp');   // é onde o proprietário entra primeiro
   [...partes].sort((a, b) => b.length - a.length).forEach(p => {
     t = t.replace(new RegExp('(^|[^\\p{L}])' + escRegex(p) + '(?=[^\\p{L}]|$)', 'giu'), '$1[…]');
   });
@@ -5434,7 +5542,6 @@ function renderCR() {
 // lerBuscaImovel/filtrarImoveis) e a tela mostra o que entendeu antes da lista. Texto sem
 // nenhum critério reconhecível continua sendo a busca antiga, por código, nome ou bairro.
 let buscaComAmostras = false;
-function fmtKm(k) { return k < 1 ? Math.round(k * 1000 / 50) * 50 + ' m' : k.toFixed(1).replace('.', ',') + ' km'; }
 function buscarPertoDeMim() {
   if (!navigator.geolocation) return showToastErr('Este navegador não dá a localização.');
   showToast('Buscando sua posição...');
@@ -5950,8 +6057,9 @@ function remarcarVisitaSheet(id, nova) {
       <div class="chip-row" style="flex-wrap:wrap;overflow:visible">
         ${['09:00', '10:00', '14:00', '16:00'].map(h => `<button type="button" class="chip" onclick="document.getElementById('fre-hora').value='${h}'">${h.slice(0, 2)}h</button>`).join('')}
       </div>
+      <div id="form-conflito"></div>
       <div class="btn-row sheet__acts">
-        <button type="submit" class="btn btn--primary btn--grow">${ico('check')}${nova ? 'Marcar' : 'Remarcar'}</button>
+        <button type="submit" id="form-salvar" class="btn btn--primary btn--grow">${ico('check')}${nova ? 'Marcar' : 'Remarcar'}</button>
         <button type="button" class="btn btn--grow" onclick="closeSheet()">Cancelar</button>
       </div>
     </form>`, { foco: false });
@@ -5966,6 +6074,8 @@ function confirmarRemarcar(id, nova) {
   const data = val('fre-data'); if (!data) return erroCampo('fre-data', 'Escolha a data.');
   const hora = val('fre-hora'); if (!hora) return erroCampo('fre-hora', 'Escolha a hora.');
   const quando = (data === todayISO(0) ? 'hoje' : data === todayISO(1) ? 'amanhã' : fmtDataCurta(data)) + ' às ' + hora;
+  const it = itemAgenda('visita', id) || {};
+  if (avisarConflito(conflitosDe({ data, hora, dur: it.dur, lat: it.lat, lng: it.lng }, { k: 'visita', id: nova ? 0 : id }), ['visita', id, data, hora].join('|'))) return;
   const primeiro = v.lead_nome ? ' ' + v.lead_nome.split(' ')[0] : '';
   if (nova) {
     const novaId = insertAndGetId(`INSERT INTO visita (imovel_id, lead_id, data, hora, status) VALUES (?,?,?,?,'pendente')`, [v.imovel_id, v.lead_id, data, hora]);
@@ -8854,8 +8964,10 @@ function salvarCompromisso(id) {
     const serieId = row.serie_id || id;
     const antesRows = row.serie_id ? q('SELECT * FROM compromisso WHERE serie_id=? AND data>=?', [row.serie_id, row.data]) : [row];
     const antesPessoas = antesRows.flatMap(r => q(`SELECT * FROM agenda_pessoa WHERE item_tipo='compromisso' AND item_id=?`, [r.id]));
+    // os de antes deste não mudam; o resto da série sai, inclusive o que a edição criou em data anterior
+    const ficam = new Set(row.serie_id ? q('SELECT id FROM compromisso WHERE serie_id=? AND data<?', [row.serie_id, row.data]).map(r => r.id) : []);
     desfazer = () => {
-      q('SELECT id FROM compromisso WHERE (serie_id=? AND data>=?) OR id=?', [serieId, row.data, id]).forEach(r => apagarLinha(r.id));
+      q('SELECT id FROM compromisso WHERE serie_id=? OR id=?', [serieId, id]).filter(r => !ficam.has(r.id)).forEach(r => apagarLinha(r.id));
       antesRows.forEach(r => inserirLinha('compromisso', r)); antesPessoas.forEach(pp => inserirLinha('agenda_pessoa', pp));
     };
     if (modo === 'este') {
@@ -9913,7 +10025,9 @@ function interpretarFala(txt) {
       const ano = dataLocal(hoje).getFullYear(); let d = new Date(ano, FALA_MESES.indexOf(m[2]), +m[1]); if (localYMD(d) < hoje) d = new Date(ano + 1, FALA_MESES.indexOf(m[2]), +m[1]);
       r.data = localYMD(d);
     } else if ((m = tira(/\bdia (\d{1,2})\b/))) {
-      const base = dataLocal(hoje); let d = new Date(base.getFullYear(), base.getMonth(), +m[1]); if (localYMD(d) < hoje) d = new Date(base.getFullYear(), base.getMonth() + 1, +m[1]);
+      const base = dataLocal(hoje); const dia = Math.min(31, Math.max(1, +m[1])); let d, n = 0;
+      // o próximo mês que tem esse dia: "dia 31" dito em fevereiro é 31 de março
+      do { d = new Date(base.getFullYear(), base.getMonth() + n++, dia); } while (d.getDate() !== dia || localYMD(d) < hoje);
       r.data = localYMD(d);
     } else if ((m = tira(/\b(proxim[ao] |nesta |neste |na |no )?(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira)?( que vem)?\b/))) {
       r.data = proximoDiaSemana(FALA_DIAS[m[2]], !!(m[1] && /proxim/.test(m[1])) || !!m[3]);
@@ -10725,7 +10839,8 @@ function arrastarRemarcar(k, id, novaHora) {
     gravar(novaHora); vibrar(); atualizarAgenda();
     showToast('Remarcado pra ' + novaHora + '.', { label: 'Desfazer', fn: () => { gravar(antes); atualizarAgenda(); } });
   };
-  if (avisos.length) showToast(avisos[0] + ' Remarcar mesmo assim?', { label: 'Remarcar', fn: efetivar }, true);
+  // ainda não gravou: o bloco volta pro lugar, e só muda se a pessoa confirmar no aviso
+  if (avisos.length) { renderAGSemRolar(); showToast(avisos[0] + ' Remarcar mesmo assim?', { label: 'Remarcar', fn: efetivar }, true); }
   else efetivar();
 }
 // o pointerdown começa no botão (onpointerdown inline); capturado, o próprio arrasto pode
