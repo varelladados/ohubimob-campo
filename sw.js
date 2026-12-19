@@ -18,7 +18,8 @@
 // pergunta a cada aba aberta se ela sabe se atualizar sozinha; quem não responder é
 // recarregado por fora (v6). Quem responder cuida do próprio reload — e só a página sabe
 // esperar a gravação pendente terminar e não atropelar um formulário sendo preenchido.
-const CACHE = 'ohubimob-campo-v44';  // v44: nome da Captação sai da ficha de parceria, telas do campo cabem a 360 px (2026-12-17); Agenda: arrastar com conflito, "dia 31", Desfazer da série e aviso ao remarcar visita; versão do esquema gravada no banco e arquivo antigo do portal abre inteiro (2026-12-17), marcadores da build pública e distância numa função só (2026-12-16); v43: foto das Notas e da visita reduzida, erro de migração avisa (2026-12-16); v42: apagar de vez os dados de uma pessoa (2026-12-14); v41: lembrete de segunda dos relatórios (2026-12-12); v40: cópia cifrada na nuvem (2026-12-10); v39: backup automático numa pasta
+const CACHE = 'ohubimob-campo-v45';  // v45: aviso com o app fechado: o adiado diz qual é o compromisso, e o que já apareceu não se repete ao abrir o app (2026-12-19)
+// v44: nome da Captação sai da ficha de parceria, telas do campo cabem a 360 px (2026-12-17); Agenda: arrastar com conflito, "dia 31", Desfazer da série e aviso ao remarcar visita; versão do esquema gravada no banco e arquivo antigo do portal abre inteiro (2026-12-17), marcadores da build pública e distância numa função só (2026-12-16); v43: foto das Notas e da visita reduzida, erro de migração avisa (2026-12-16); v42: apagar de vez os dados de uma pessoa (2026-12-14); v41: lembrete de segunda dos relatórios (2026-12-12); v40: cópia cifrada na nuvem (2026-12-10); v39: backup automático numa pasta
 // v35: importar pede confirmação (e oferece exportar antes) quando o aparelho já tem dado do corretor (2026-11-26)
 // v33: títulos e negritos em peso 600 (2026-11-24)
 // v32: visual Leve em petróleo claro, ícone e atalhos novos (2026-11-24)
@@ -177,7 +178,11 @@ self.addEventListener('push', event => {
       try { avisos = (await idbPedidoSw(d.transaction('avisos').objectStore('avisos').getAll())) || []; } finally { d.close(); }
     } catch (e) { /* sem IndexedDB legível, mostra o aviso genérico abaixo */ }
     // "vencido há mais de 15 min não ajuda" é a mesma régua da camada 1 (verificarLembretes)
+    // com o app na frente quem mostra é ele, na tela: aqui só avisa que a hora chegou. Menos no Safari,
+    // que cancela a inscrição de quem recebe push e não mostra notificação
+    const naFrente = /Chrom|Firefox/.test(navigator.userAgent) && (await self.clients.matchAll({ type: 'window' })).find(c => c.visibilityState === 'visible');
     const devidos = avisos.filter(a => a.quando <= agora + 30000 && a.quando > agora - 15 * 60000).sort((a, b) => a.quando - b.quando).slice(0, 3);
+    if (naFrente) { naFrente.postMessage({ tipo: 'avisos-push', lista: devidos }); return; }
     if (!devidos.length) {
       // o navegador exige que todo push mostre alguma notificação, mesmo sem nada vencido agora
       await self.registration.showNotification('OHubImob Campo', { body: 'Abra o app pra ver a agenda.', tag: 'lemb:geral', icon: 'icon-192.png', badge: 'icon-192.png' });
@@ -199,7 +204,7 @@ self.addEventListener('push', event => {
 // "Adiar 10 min" tocado sem nenhuma aba aberta: sem servidor não haveria como reagendar (o que
 // ficou registrado como limite do lote C1). Com o serviço, o worker reagenda direto — regrava o
 // horário local (10 min à frente) e manda o novo horário pro serviço, sem precisar abrir o app.
-async function adiarSemAba(dados) {
+async function adiarSemAba(dados, corpo) {
   const item = String((dados && dados.item) || ''); if (!item || item === 'resumo') return;
   const novoQuando = Date.now() + 10 * 60000;
   let avisos = [], cfgSw = null;
@@ -210,7 +215,7 @@ async function adiarSemAba(dados) {
       [avisos, cfgSw] = await Promise.all([idbPedidoSw(tx.objectStore('avisos').getAll()), idbPedidoSw(tx.objectStore('estado').get('cfg'))]);
     } finally { d.close(); }
   } catch (e) { return; }
-  const registro = { chave: 'adiado:' + (dados.chave || item) + ':' + Date.now(), quando: novoQuando, especial: null, titulo: 'Lembrete adiado', corpo: '',
+  const registro = { chave: 'adiado:' + (dados.chave || item) + ':' + Date.now(), quando: novoQuando, especial: null, titulo: 'Lembrete adiado', corpo: corpo || '',
     tag: 'lemb:' + item, dados: Object.assign({}, dados, { item }), acoes: [{ action: 'adiar', title: 'Adiar 10 min' }, { action: 'abrir', title: 'Abrir' }], origem: 'sw-adiado' };
   try {
     const d = await abrirIdbAvisosSw();
@@ -239,7 +244,7 @@ self.addEventListener('notificationclick', event => {
       const abas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const aba = abas.find(a => new URL(a.url).pathname === new URL(destinoL, self.location.origin).pathname) || abas[0];
       if (aba) { if (!adiar) await aba.focus(); aba.postMessage({ tipo: 'lembrete', acao: adiar ? 'adiar' : confirmar ? 'confirmar' : 'abrir', item: d.item, chave: d.chave }); return; }
-      if (adiar) return adiarSemAba(d);
+      if (adiar) return adiarSemAba(d, event.notification.body);
       await self.clients.openWindow(destinoL + '?acao=agenda-item&item=' + encodeURIComponent(d.item || '') + (confirmar ? '&confirmar=1' : ''));
     })());
     return;

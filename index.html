@@ -9327,8 +9327,13 @@ function lembretesPendentes() {
   return out;
 }
 let lembreteTimer = null;
+// com o aviso de app fechado ligado, antes vê o que o service worker já mostrou, pra não repetir
 function verificarLembretes() {
   if (!db) return;
+  if (typeof estadoPush === 'function' && estadoPush()) puxarMostradosPush().then(verificarLembretesJa);
+  else verificarLembretesJa();
+}
+function verificarLembretesJa() {
   const agora = Date.now(), disparados = lerLocalJSON(LEMB_DISPARADOS, {}), adiados = lerLocalJSON(LEMB_ADIADOS, {});
   let proximo = null;
   lembretesPendentes().forEach(p => {
@@ -10580,11 +10585,24 @@ async function idbAvisosLer() {
 async function idbAvisosGravar(lista, cfgSw) {
   const d = await abrirIdbAvisos();
   try {
-    const tx = d.transaction(['avisos', 'estado'], 'readwrite'), s = tx.objectStore('avisos');
+    const tx = d.transaction(['avisos', 'mostrados', 'estado'], 'readwrite'), s = tx.objectStore('avisos');
+    tx.objectStore('mostrados').openCursor().onsuccess = e => {   // depois de 3 dias a marca não serve mais
+      const c = e.target.result; if (!c) return;
+      if (Date.now() - c.value > 3 * 86400000) c.delete();
+      c.continue();
+    };
     s.clear(); lista.forEach(a => s.put(a));
     if (cfgSw) tx.objectStore('estado').put(cfgSw, 'cfg');
     await idbFim(tx);
   } finally { d.close(); }
+}
+async function puxarMostradosPush() {
+  try {
+    const { mostrados } = await idbAvisosLer(); if (!mostrados.size) return;
+    const disparados = lerLocalJSON(LEMB_DISPARADOS, {}), adiados = lerLocalJSON(LEMB_ADIADOS, {});
+    mostrados.forEach(k => { disparados[k] = disparados[k] || Date.now(); delete adiados[k]; });
+    gravarLocalJSON(LEMB_DISPARADOS, disparados); gravarLocalJSON(LEMB_ADIADOS, adiados);
+  } catch (e) { /* o pior caso é o aviso aparecer duas vezes */ }
 }
 async function marcarMostradoPush(chaves) {
   if (!chaves || !chaves.length) return;
@@ -10669,7 +10687,7 @@ async function sincronizarPushJa() {
       if (k && +id && !adiados[a.chave]) { adiados[a.chave] = { k, id: +id, quando: a.quando }; mudou = true; }
     });
     if (mudou) gravarLocalJSON(LEMB_ADIADOS, adiados);
-    const lista = avisosParaPush(agora).map(avisoParaGuardar).filter(Boolean);
+    const lista = avisosParaPush(agora).filter(p => !guardado.mostrados.has(p.chave)).map(avisoParaGuardar).filter(Boolean);
     guardado.avisos.filter(a => a.origem === 'teste' && a.quando > agora - 15 * 60000).forEach(a => lista.push(a));
 
     const reg = await swPronto(5000);
@@ -11152,6 +11170,8 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
     }
     // toque na notificação da visita (B15): o worker foca esta aba e manda a ação
     if (evento.data && evento.data.tipo === 'acao' && evento.data.acao) executarAtalho('?acao=' + encodeURIComponent(evento.data.acao));
+    // push com o app na frente: o worker não mostra nada, o app mostra
+    if (evento.data && evento.data.tipo === 'avisos-push' && db) receberAvisosPush(evento.data.lista || []);
     // lembrete da agenda (rodada 36): Adiar 10 min ou Abrir
     if (evento.data && evento.data.tipo === 'lembrete' && db) acaoLembrete(evento.data.item, evento.data.acao, evento.data.chave);
   });
