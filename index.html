@@ -1,4 +1,10 @@
 <meta charset="utf-8">
+<!-- Política de segurança: a página só busca e só manda dados para os endereços desta lista (CEP, mapa e o
+     serviço de avisos e cópia). Vai em <meta> porque o GitHub Pages não deixa mandar cabeçalho.
+     'unsafe-inline': o app é um arquivo só, com o código e os onclick dentro dele. 'unsafe-eval': o banco
+     (WebAssembly) não abre sem isso em celular antigo, que não conhece 'wasm-unsafe-eval'.
+     localhost: o serviço local de teste (push-servico/dev.mjs). Endereço novo no app entra aqui também. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob: https://viacep.com.br https://brasilapi.com.br https://nominatim.openstreetmap.org https://ohubimob-avisos.ohubimob-avisos.workers.dev http://localhost:* http://127.0.0.1:*; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <script>
   // Tamanho do texto (rodada 33, A2). Aplicado antes do primeiro desenho: depois, a tela
@@ -9,6 +15,8 @@
   // Visual (rodada 36): Leve é o padrão; Perto fica pra comparar. Mesmo motivo do texto:
   // aplicar antes do primeiro desenho pra não piscar a paleta errada.
   try { if (localStorage.getItem('visual:v1') === 'perto') document.documentElement.setAttribute('data-visual', 'perto'); } catch (e) {}
+  // Alto contraste (2026-12-19): a escolha manual vale mais que o pedido do sistema.
+  try { var __ct = localStorage.getItem('contraste:v1'); if (__ct === 'mais' || (__ct !== 'normal' && matchMedia('(prefers-contrast: more)').matches)) document.documentElement.setAttribute('data-contraste', 'mais'); } catch (e) {}
 </script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -77,6 +85,7 @@
   --shadow-2: 0 -8px 32px rgba(20,22,27,0.16);
   --scrim: rgba(20,22,27,0.45);
   --ring: #12858A;
+  --ring-w: 2px;      /* grossura do foco; o alto contraste usa 4px */
 
   /* ---- componentes (rodada 36) ---- */
   --card-border: transparent;  --card-border-hover: transparent;
@@ -318,6 +327,113 @@
   --fab-shadow: 0 6px 20px rgba(0,0,0,0.5);
 }
 
+/* ======================= ALTO CONTRASTE (2026-12-19) =======================
+   Pedido do dono de 2026-09-17: texto a 7:1, borda a 4,5:1 e foco mais grosso, nos dois
+   visuais, claro e escuro. Muda só cor e foco; letra, raio e desenho seguem o visual.
+   Só vale com data-contraste="mais" no <html>, e quem põe é o app de campo (escolha em
+   Mais › Visual, ou o sistema pedindo mais contraste). Por isso não há @media de
+   prefers-contrast aqui: com ele, o portal ligaria sozinho.
+   O seletor com data-visual="perto" existe pela especificidade: sem ele, a Perto venceria.
+   Editar SEMPRE os dois blocos escuros juntos. */
+:root[data-contraste="mais"],
+:root[data-contraste="mais"][data-visual="perto"] {
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-2: #EEF2F2;
+  --text: #0B1214;
+  --text-2: #263236;
+  --text-3: #36444A;
+  --border: #5F6A70;
+  --border-2: #4A555B;
+  --graphite: #143134;
+  --brand: #0A5559;
+  --brand-text: #074347;
+  --brand-fill: #0A4F53;
+  --on-brand: #FFFFFF;
+  --brand-tint: #E3F1F1;
+  --ok: #0B4A2B;      --ok-bg: #E2F3EA;
+  --on-ok: #FFFFFF;
+  --warn: #6B3103;    --warn-bg: #FBEEDC;
+  --danger: #86121C;  --danger-bg: #FCE7E8;
+  --neutral: #263236; --neutral-bg: #E6ECEC;
+  --scrim: rgba(11,18,20,0.65);
+  --ring: #0B1214;    --ring-w: 4px;
+  --card-border: var(--border);  --card-border-hover: var(--border-2);
+  --card-shadow: none;
+  --btn-bg: #FFFFFF;             --btn-bg-hover: #E6ECEC;
+  --btn-border: var(--border-2); --btn-border-hover: var(--text);
+  --btn-text: var(--text);
+  --chip-bg: #FFFFFF;            --chip-border: var(--border-2);
+  --chip-on-bg: #0A4F53;  --chip-on-text: #FFFFFF;
+  --ico-bg: #EEF2F2;      --ico-fg: var(--text);
+  --hero-border: var(--brand);
+  --live-bg: #E3F1F1;     --live-text: #0B1214;  --live-label: #074347;
+  --toast-bg: #0B1214;    --toast-text: #FFFFFF; --toast-act: #9FE0DC;
+  --topbar-border: var(--border);
+  --tab-on: var(--brand-text);  --tab-ind: var(--brand-text);
+  --on-ink-accent: #B6EDE9;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-contraste="mais"]:not([data-theme="light"]),
+  :root[data-contraste="mais"][data-visual="perto"]:not([data-theme="light"]) {
+    --bg: #000000;
+    --surface: #0B0C0E;
+    --surface-2: #000000;
+    --text: #FFFFFF;
+    --text-2: #E2E5EA;
+    --text-3: #CDD2DA;
+    --border: #8A919D;
+    --border-2: #A9B0BB;
+    --brand: #7FD9D4;
+    --brand-text: #A3E6E2;
+    --brand-fill: #8FDEDA;
+    --on-brand: #001716;
+    --brand-tint: #0F2A29;
+    --ok: #7FE0AA;      --ok-bg: #0C2417;
+    --on-ok: #00150A;
+    --warn: #FFC48A;    --warn-bg: #2A1A0A;
+    --danger: #FFB3B3;  --danger-bg: #331416;
+    --neutral: #D6DAE1; --neutral-bg: #1A1D22;
+    --scrim: rgba(0,0,0,0.75);
+    --ring: #FFFFFF;
+    --btn-bg: #14161A;             --btn-bg-hover: #23262C;
+    --chip-bg: #14161A;
+    --chip-on-bg: #8FDEDA;  --chip-on-text: #001716;
+    --ico-bg: #1A1D22;
+    --live-bg: #0F2A29;     --live-text: #FFFFFF;  --live-label: #A3E6E2;
+    --toast-bg: #FFFFFF;    --toast-text: #0B1214; --toast-act: #074347;
+  }
+}
+:root[data-contraste="mais"][data-theme="dark"],
+:root[data-contraste="mais"][data-visual="perto"][data-theme="dark"] {
+  --bg: #000000;
+  --surface: #0B0C0E;
+  --surface-2: #000000;
+  --text: #FFFFFF;
+  --text-2: #E2E5EA;
+  --text-3: #CDD2DA;
+  --border: #8A919D;
+  --border-2: #A9B0BB;
+  --brand: #7FD9D4;
+  --brand-text: #A3E6E2;
+  --brand-fill: #8FDEDA;
+  --on-brand: #001716;
+  --brand-tint: #0F2A29;
+  --ok: #7FE0AA;      --ok-bg: #0C2417;
+  --on-ok: #00150A;
+  --warn: #FFC48A;    --warn-bg: #2A1A0A;
+  --danger: #FFB3B3;  --danger-bg: #331416;
+  --neutral: #D6DAE1; --neutral-bg: #1A1D22;
+  --scrim: rgba(0,0,0,0.75);
+  --ring: #FFFFFF;
+  --btn-bg: #14161A;             --btn-bg-hover: #23262C;
+  --chip-bg: #14161A;
+  --chip-on-bg: #8FDEDA;  --chip-on-text: #001716;
+  --ico-bg: #1A1D22;
+  --live-bg: #0F2A29;     --live-text: #FFFFFF;  --live-label: #A3E6E2;
+  --toast-bg: #FFFFFF;    --toast-text: #0B1214; --toast-act: #074347;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-1: 0ms; --dur-2: 0ms; }
 }
@@ -344,7 +460,7 @@ a { color: inherit; text-decoration: none; }
 /* Foco visível em tudo que recebe teclado. Antes não existia foco nenhum:
    o app inteiro era navegável só por toque. */
 :where(a, button, input, select, textarea, [tabindex], label.btn, label.tab-btn):focus-visible {
-  outline: 2px solid var(--ring);
+  outline: var(--ring-w) solid var(--ring);
   outline-offset: 2px;
   border-radius: var(--r-xs);
 }
@@ -512,7 +628,7 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
   min-height: var(--tap); color: var(--text-3);
 }
 .search input { flex: 1; min-width: 0; border: none; background: none; outline: none; color: var(--text); font-size: var(--t-md); }
-.search:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.search:focus-within { outline: var(--ring-w) solid var(--ring); outline-offset: 2px; }
 
 /* ---- estado vazio ---- */
 .empty {
@@ -564,6 +680,7 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
   padding: var(--s3) var(--s4); border-radius: var(--r-sm);
   font-size: var(--t-sm); box-shadow: var(--shadow-2);
   z-index: var(--z-toast); max-width: min(90%, 420px);
+  width: max-content; /* sem isto, left: 50% prende o aviso em metade da tela */
   opacity: 0; pointer-events: none;
   transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease);
 }
@@ -689,6 +806,11 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
   .mic-big:active { transform: scale(0.95); }
   .mic-big.rec { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); animation: pulse 1.2s infinite; }
   @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+  /* menu Criar em duas colunas, para as 11 opções caberem sem rolar */
+  .criar-grade { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+  .criar-grade > .card { margin: 0; padding: var(--s2); gap: var(--s2); min-height: 48px; }
+  .criar-grade .row__ico { width: 36px; height: 36px; }
+  .criar-grade .row__t { line-height: 1.2; }
   .shot-preview { width: 100%; max-height: 200px; object-fit: cover; border-radius: var(--r-sm); margin-bottom: var(--s3); display: none; }
   .note-thumb { width: 100%; max-height: 150px; object-fit: cover; border-radius: var(--r-sm); margin-top: var(--s2); }
   .note-tag { font-size: var(--t-xs); font-weight: 600; letter-spacing: var(--track); text-transform: uppercase; color: var(--brand-text); display: flex; align-items: center; gap: 5px; }
@@ -746,6 +868,9 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
   /* teclado: com interactive-widget=resizes-content a página encolhe quando o teclado
      abre; a folha usa dvh, os botões ficam presos no pé e abas e FAB somem */
   .sheet { max-height: 88dvh; }
+  .or-canal > summary { list-style: none; cursor: pointer; }
+  .or-canal > summary::-webkit-details-marker { display: none; }
+  .or-canal[open] > summary .ic { transform: rotate(90deg); }
   .sheet__acts { position: sticky; bottom: calc(var(--s5) * -1 - env(safe-area-inset-bottom)); background: var(--bg);
     padding: var(--s3) 0 calc(var(--s5) + env(safe-area-inset-bottom)); margin: var(--s4) 0 calc(var(--s5) * -1 - env(safe-area-inset-bottom)); }
   body.kb .tabbar, body.kb .fab { display: none; }
@@ -1134,6 +1259,7 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
       </label>
       <div class="chip-row chip-row--wrap" id="cr-tipos" role="group" aria-label="Tipo de pessoa"></div>
       <div class="chip-row chip-row--wrap" id="cr-chips"></div>
+      <div id="cr-origem"></div>
       <div id="cr-list"></div>
     </section>
 
@@ -1145,7 +1271,7 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
       <button class="btn btn--sm btn--ghost btn--block" style="margin:calc(-1 * var(--s2)) 0 var(--s3)" onclick="abrirImportarFicha()">
         <svg class="ic" aria-hidden="true"><use href="#i-upload"/></svg>Importar ficha de parceiro
       </button>
-      <input type="file" id="ficha-file" accept=".json,application/json" hidden onchange="onFichaArquivo(event)">
+      <input type="file" id="ficha-file" accept=".json,application/json,.txt,text/plain" hidden onchange="onFichaArquivo(event)">
       <label class="search">
         <svg class="ic" aria-hidden="true"><use href="#i-busca"/></svg>
         <input id="vi-search" placeholder="Ex.: casa 3 quartos até 1 milhão" oninput="renderVI()" aria-label="Buscar imóvel pelo código, nome ou do jeito que o cliente fala" autocomplete="off">
@@ -1170,6 +1296,12 @@ h1, h2, h3, h4, b, strong { font-weight: 600; }
         <div class="seg-texto seg-visual" role="group" aria-label="Visual" id="seg-visual">
           <button class="chip" data-visual="leve" onclick="setVisual('leve')">Leve (novo)</button>
           <button class="chip" data-visual="perto" onclick="setVisual('perto')">Perto</button>
+        </div>
+        <h4 style="margin-top:var(--s4)">Contraste</h4>
+        <div class="seg-texto" role="group" aria-label="Contraste" id="seg-contraste">
+          <button class="chip" data-ct="" onclick="setContraste('')">Automático</button>
+          <button class="chip" data-ct="normal" onclick="setContraste('normal')">Normal</button>
+          <button class="chip" data-ct="mais" onclick="setContraste('mais')">Alto</button>
         </div>
       </div>
 
@@ -1771,7 +1903,19 @@ const SCHEMA_MIGRATIONS = [
   `ALTER TABLE lead ADD COLUMN busca_interesse TEXT`,
   // 2026-12-04 (plano de oportunidades S02) — imóvel que veio da ficha de um parceiro: quem
   // captou, o CRECI, o percentual e a regra, em JSON (vazio no imóvel da própria carteira)
-  `ALTER TABLE imovel ADD COLUMN parceria TEXT`
+  `ALTER TABLE imovel ADD COLUMN parceria TEXT`,
+  // 2026-12-19 — pediu para não ser contatado (núcleo: naoContatar) e nº do registro da incorporação no anúncio
+  `ALTER TABLE lead ADD COLUMN nao_contatar_em TEXT`,
+  `ALTER TABLE cliente ADD COLUMN nao_contatar_em TEXT`,
+  `ALTER TABLE captacao_lp ADD COLUMN nao_contatar_em TEXT`,
+  `ALTER TABLE imovel ADD COLUMN incorporacao TEXT`,
+  // 2026-12-19 — o cartório do registro e a fase da obra ('', 'lancamento' ou 'planta'), que liga o aviso (núcleo: faltaIncorporacao)
+  `ALTER TABLE imovel ADD COLUMN incorporacao_cartorio TEXT`,
+  `ALTER TABLE imovel ADD COLUMN fase_obra TEXT`,
+  // 2026-12-19 — como abordar a pessoa, anotação só do corretor (núcleo: gravarAbordagem)
+  `ALTER TABLE lead ADD COLUMN abordagem TEXT`,
+  `ALTER TABLE cliente ADD COLUMN abordagem TEXT`,
+  `ALTER TABLE captacao_lp ADD COLUMN abordagem TEXT`
 ];
 // Coluna repetida é o esperado (a lista roda inteira a cada abertura). Qualquer outro erro era
 // engolido junto: agora fica em migracaoErros, e o boot avisa.
@@ -2045,16 +2189,19 @@ async function lerZip(u8) {
     if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('o índice do .zip está corrompido');
     const metodo = dv.getUint16(p + 10, true), comp = dv.getUint32(p + 20, true), loc = dv.getUint32(p + 42, true);
     const nLen = dv.getUint16(p + 28, true), xLen = dv.getUint16(p + 30, true), cLen = dv.getUint16(p + 32, true);
-    const nome = dec.decode(u8.subarray(p + 46, p + 46 + nLen));
+    const nome = dec.decode(u8.subarray(p + 46, p + 46 + nLen)), crc = dv.getUint32(p + 16, true);
     p += 46 + nLen + xLen + cLen;
     if (nome.endsWith('/') || nome.startsWith('__MACOSX')) continue;
-    const ini = loc + 30 + dv.getUint16(loc + 26, true) + dv.getUint16(loc + 28, true);
-    let dados = u8.subarray(ini, ini + comp);
-    if (metodo === 8) {
-      if (!window.DecompressionStream) throw new Error('este navegador não abre .zip comprimido — use o .zip do jeito que o app exportou');
-      dados = new Uint8Array(await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-    } else if (metodo !== 0) throw new Error('tipo de compressão do .zip não suportado');
-    out.push({ nome, dados });
+    if (metodo === 8 && !window.DecompressionStream) throw new Error('este navegador não abre .zip comprimido — use o .zip do jeito que o app exportou');
+    if (metodo !== 0 && metodo !== 8) throw new Error('tipo de compressão do .zip não suportado');
+    // arquivo estragado no caminho (cópia interrompida, disco ruim) sai marcado: quem chama decide
+    let dados = null;
+    try {
+      const ini = loc + 30 + dv.getUint16(loc + 26, true) + dv.getUint16(loc + 28, true);
+      dados = u8.subarray(ini, ini + comp);
+      if (metodo === 8) dados = new Uint8Array(await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    } catch (e) { dados = null; }
+    out.push({ nome, dados: dados || new Uint8Array(0), ruim: !dados || (crc32(dados) >>> 0) !== crc });
   }
   return out;
 }
@@ -2062,12 +2209,14 @@ async function lerBackupZip(u8) {
   const ent = await lerZip(u8);
   let man = null;
   const m = ent.find(x => x.nome.split('/').pop() === 'manifesto.json');
-  if (m) { try { man = JSON.parse(new TextDecoder().decode(m.dados)); } catch (e) { /* segue pelo nome dos arquivos */ } }
+  if (m && !m.ruim) { try { man = JSON.parse(new TextDecoder().decode(m.dados)); } catch (e) { /* segue pelo nome dos arquivos */ } }
   const banco = (man && man.banco && ent.find(x => x.nome.split('/').pop() === man.banco)) || ent.find(x => /\.(sqlite|db)$/i.test(x.nome));
   if (!banco) throw new Error('não achei o banco (.sqlite) dentro do .zip');
+  if (banco.ruim) throw new Error('o banco dentro do .zip está corrompido. Use outra cópia');
   const tipos = {};
   ((man && man.midia) || []).forEach(x => { tipos[x.arquivo] = x.tipo; });
-  const midia = ent.filter(x => /(^|\/)midia\/[^/]+$/.test(x.nome)).map(x => {
+  // a foto corrompida não entra: importarBytes percebe que ela falta e avisa
+  const midia = ent.filter(x => !x.ruim && /(^|\/)midia\/[^/]+$/.test(x.nome)).map(x => {
     const arq = x.nome.slice(x.nome.lastIndexOf('midia/'));
     return ['midia:' + arq.slice(6).replace(/\.[^.]+$/, ''), new Blob([x.dados], { type: tipos[arq] || tipoPorExtensao(arq) })];
   });
@@ -2248,6 +2397,27 @@ function numeroBR(txt) {
 }
 function precoBR(txt) { const n = numeroBR(txt); return (n == null || isNaN(n)) ? n : Math.round(n); }
 function numOuZero(txt) { const n = numeroBR(txt); return (n == null || isNaN(n)) ? 0 : n; }
+
+// ---------- expediente ----------
+// Um só para os dois apps (2026-12-19; antes só o campo tinha): mora no banco, em config, e diz onde
+// "encontrar horário livre" procura. Sem nada gravado, 8h às 19h de segunda a sábado.
+const DIAS_EXPEDIENTE = [['seg-sex', 'seg a sex'], ['seg-sab', 'seg a sáb'], ['todos', 'todo dia']];
+function expediente() {
+  const c = {}; try { q("SELECT chave, valor FROM config WHERE chave LIKE 'agenda:exp_%'").forEach(r => { c[r.chave.slice(11)] = r.valor; }); } catch (e) { /* banco sem config */ }
+  const dias = DIAS_EXPEDIENTE.some(d => d[0] === c.dias) ? c.dias : 'seg-sab';
+  return { ini: minDe(c.ini || '08:00'), fim: minDe(c.fim || '19:00'), dias,
+    diasSemana: dias === 'seg-sex' ? [1, 2, 3, 4, 5] : dias === 'todos' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6] };
+}
+function gravarExpediente(ini, fim, dias) {
+  [['ini', ini], ['fim', fim], ['dias', dias || 'seg-sab']].forEach(([k, v]) => run('INSERT OR REPLACE INTO config (chave, valor) VALUES (?, ?)', ['agenda:exp_' + k, v]));
+}
+// Duração padrão de cada tipo de compromisso (2026-12-19; antes só o campo lia). A chave é a mesma
+// nos dois apps; sem nada gravado, vale a duração de fábrica do tipo (TIPOS_AGENDA, em cada app).
+function duracaoPadrao(tipo) {
+  let min = 0; try { min = +(q('SELECT valor FROM config WHERE chave=?', ['agenda:duracao:' + tipo])[0] || {}).valor || 0; } catch (e) { /* banco sem config */ }
+  return min > 0 ? min : (TIPOS_AGENDA[tipo] || TIPOS_AGENDA.reuniao).dur;
+}
+function gravarDuracao(tipo, min) { run('INSERT OR REPLACE INTO config (chave, valor) VALUES (?, ?)', ['agenda:duracao:' + tipo, String(min)]); }
 // nucleo-base:fim
 function fmtDuracao(ini, fim) {
   if (!ini || !fim) return '—';
@@ -2281,7 +2451,9 @@ function waDigits(tel) {
 function waLink(tel, text) {
   return 'https://wa.me/' + waDigits(tel) + (text ? '?text=' + encodeURIComponent(text) : '');
 }
-function phoneChipHTML(tel) {
+function phoneChipHTML(tel, pessoa) {
+  const m = naoContatar(tel, pessoa);
+  if (m) return `<span class="num">${esc(tel || '')}</span> <span class="pill warn">não contatar</span>`;
   if (!tel) return '';
   return `<a class="muted" style="display:inline-flex;align-items:center;gap:4px" href="${waLink(tel)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${ico('conversa', 'ic-sm')}<span class="num">${esc(tel)}</span></a>`;
 }
@@ -2406,7 +2578,7 @@ function closeSheet(opts) {
     setTimeout(() => {
       const st = history.state;
       const abertas = sheetAberta() ? pilhaFolhas.length + 1 : 0;
-      if (st && st.app && (st.sheet || 0) > abertas && !travessiaPendente) { travessiaPendente = true; history.back(); }
+      if (st && st.app && (st.sheet || 0) > abertas && !travessiaPendente) { viajar(-1); }
     }, 0);
     if (fn) fn();
     return;
@@ -2420,7 +2592,7 @@ function closeSheet(opts) {
   if (estavaAberta && !(opts && opts.semHistorico)) {
     setTimeout(() => {
       const st = history.state;
-      if (st && st.app && st.sheet && !sheetAberta() && !travessiaPendente) { travessiaPendente = true; history.back(); }
+      if (st && st.app && st.sheet && !sheetAberta() && !travessiaPendente) { viajar(-1); }
     }, 0);
   }
   const fn = sheetAoFechar; sheetAoFechar = null;
@@ -2473,14 +2645,20 @@ let viewAtual = 'hj';
 // em d=1: aba a partir do Hoje empilha, aba entre abas substitui, e a aba Hoje volta
 // tudo de uma vez.
 let navPorHistorico = false, travessiaPendente = false, raizPendente = false, trocaPendente = null;
+// Voltar no histórico leva um instante, seja por troca de tela, seja por folha que acabou de fechar. Outra
+// tela pedida nesse meio tempo lia a posição antiga, voltava de novo e saía do app; agora espera a primeira
+// chegar (o prazo é para nunca ficar presa). Todo voltar do app passa por viajar().
+let telaNaFila = null, viajouEm = 0;
 function estadoHist() { return history.state && history.state.app ? history.state : { app: 1, v: 'hj', d: 0 }; }
 function gravarRolagem() {
   try { history.replaceState(Object.assign({}, estadoHist(), { y: document.getElementById('screen-body').scrollTop }), ''); } catch (e) { /* ok */ }
 }
-function viajar(delta) { travessiaPendente = true; history.go(delta); }
+function viajar(delta) { travessiaPendente = true; viajouEm = Date.now(); history.go(delta); }
 function go(v) {
   const cfg = VIEWS[v]; if (!cfg) return;
   if (!navPorHistorico) {
+    if (travessiaPendente && Date.now() - viajouEm < 1000) { telaNaFila = v; return; }
+    telaNaFila = null;
     const st = estadoHist();
     const emFolha = !!st.sheet, dBase = emFolha ? Math.max(0, st.d - st.sheet) : st.d;
     const novo = { app: 1, v, d: dBase, vid: v === 'visita' ? visitaAtivaId : null };
@@ -2539,14 +2717,16 @@ window.addEventListener('popstate', e => {
   else if (trocaPendente) { st = { app: 1, v: trocaPendente, d: st.d, vid: null }; trocaPendente = null; history.replaceState(st, ''); }
   if (st.sheet) {
     // entrada de folha sem folha na tela (ex.: recarregou com folha aberta): não há o que mostrar
-    if (!sheetAberta()) { travessiaPendente = true; history.back(); return; }
+    if (!sheetAberta()) { viajar(-1); return; }
     while (pilhaFolhas.length + 1 > st.sheet) restaurarFolhaDeBaixo();
+    if (telaNaFila) { const v = telaNaFila; telaNaFila = null; go(v); }
     return;
   }
   if (sheetAberta()) closeSheet({ semHistorico: true });
   if (st.v === 'visita' && st.vid) visitaAtivaId = st.vid;
   if (!VIEWS[st.v]) st.v = 'hj';
   if (st.v !== viewAtual || st.v === 'visita') irSemHistorico(st.v);
+  if (telaNaFila) { const v = telaNaFila; telaNaFila = null; return go(v); }
   const y = st.y || 0;
   requestAnimationFrame(() => { document.getElementById('screen-body').scrollTop = y; });
 });
@@ -2558,7 +2738,7 @@ function iniciarHistorico() {
   if (location.search) history.replaceState(st, '', limpo);
   if (st.vid) visitaAtivaId = st.vid;
   irSemHistorico(st.v);
-  if (st.sheet) { travessiaPendente = true; history.back(); }
+  if (st.sheet) { viajar(-1); }
 }
 // depois de importar ou recomeçar, a pilha antiga aponta pra objetos que não existem mais
 function colapsarPilha() {
@@ -2597,12 +2777,11 @@ function abrirCriar(tipo, id) {
   openSheet(`
     <h2 class="sheet__title" id="sheet-title">Criar</h2>
     ${ctxHTML}
-    ${CRIAR_OPCOES.map(o => `
-      <button class="card card--tap row" onclick="criarEscolha('${o.k}')">
+    <div class="criar-grade">${CRIAR_OPCOES.map(o => `
+      <button class="card card--tap row" onclick="criarEscolha('${o.k}')" aria-label="${o.t}: ${o.s}">
         <span class="row__ico">${ico(o.ic)}</span>
-        <span class="row__main"><span class="row__t">${o.t}</span><span class="row__s">${o.s}</span></span>
-        ${ico('chevron', 'row__chev')}
-      </button>`).join('')}
+        <span class="row__main"><span class="row__t">${o.t}</span></span>
+      </button>`).join('')}</div>
     <button class="btn btn--block sheet__close" onclick="closeSheet()">Fechar</button>`, { foco: false });
 }
 function nomeDoObjeto(tipo, id) {
@@ -2735,19 +2914,19 @@ const FORMS = {
   'lead-venda': () => { const imoveis = q(`SELECT id,codigo,nome FROM imovel WHERE status!='vendido' ORDER BY prioridade`); return {
     titulo: 'Novo lead — comprador', salvar: 'salvarLeadVenda()',
     html: campo('fv-nome', 'Nome', inp('fv-nome', 'Nome do interessado', '', 'autocapitalize="words"')) +
-          campo('fv-telefone', 'Telefone / WhatsApp', inp('fv-telefone', '(61) 90000-0000', 'tel')) + botaoContatos('fv-nome', 'fv-telefone') +
+          campo('fv-telefone', 'Telefone / WhatsApp', inp('fv-telefone', '(61) 90000-0000', 'tel', 'oninput="avisarRepetido(this)"') + '<div class="muted" id="fv-telefone-rep" aria-live="polite"></div>') + botaoContatos('fv-nome', 'fv-telefone') +
           campo('fv-tipo', 'Interesse', inp('fv-tipo', 'Casa, apartamento, galpão...')) +
           campo('fv-imovel', 'Imóvel de interesse', selDados('fv-imovel', imoveis, nomeImovel, '(nenhum ainda)')) +
           `<details class="fold"><summary>${ico('chevron', 'ic-sm')}mais detalhes</summary>` +
           campo('fv-bairro', 'Bairro de interesse', inp('fv-bairro', 'Ex.: Bela Vista', '', 'list="dl-bairros"')) +
           campo('fv-orcamento', 'Faixa de orçamento', inp('fv-orcamento', 'Ex.: até R$ 1,2 mi')) +
-          campo('fv-canal', 'Canal', sel('fv-canal', ['Encontrei em campo', 'Indicação', 'WhatsApp', 'Site'])) +
+          campo('fv-canal', 'Canal', `<select id="fv-canal">${opcoesCanalHTML('')}</select>`) +
           `</details>`
   }; },
   'lead-captacao': () => ({
     titulo: 'Novo lead — captação', salvar: 'salvarLeadCaptacao()',
     html: campo('fc-nome', 'Nome do proprietário', inp('fc-nome', 'Nome', '', 'autocapitalize="words"')) +
-          campo('fc-telefone', 'Telefone / WhatsApp', inp('fc-telefone', '(61) 90000-0000', 'tel')) + botaoContatos('fc-nome', 'fc-telefone') +
+          campo('fc-telefone', 'Telefone / WhatsApp', inp('fc-telefone', '(61) 90000-0000', 'tel', 'oninput="avisarRepetido(this)"') + '<div class="muted" id="fc-telefone-rep" aria-live="polite"></div>') + botaoContatos('fc-nome', 'fc-telefone') +
           blocoCepHTML('fc') +
           campo('fc-endereco', 'Endereço do imóvel', inp('fc-endereco', 'Rua, número, bairro')) +
           `<details class="fold"><summary>${ico('chevron', 'ic-sm')}mais detalhes</summary>` +
@@ -2796,7 +2975,7 @@ const FORMS = {
   'cliente': () => ({
     titulo: 'Novo cliente', salvar: 'salvarCliente()',
     html: campo('fcli-nome', 'Nome', inp('fcli-nome', 'Nome completo', '', 'autocapitalize="words"')) +
-          campo('fcli-telefone', 'Telefone / WhatsApp', inp('fcli-telefone', '(61) 90000-0000', 'tel')) + botaoContatos('fcli-nome', 'fcli-telefone') +
+          campo('fcli-telefone', 'Telefone / WhatsApp', inp('fcli-telefone', '(61) 90000-0000', 'tel', 'oninput="avisarRepetido(this)"') + '<div class="muted" id="fcli-telefone-rep" aria-live="polite"></div>') + botaoContatos('fcli-nome', 'fcli-telefone') +
           `<details class="fold"><summary>${ico('chevron', 'ic-sm')}mais detalhes</summary>` +
           campo('fcli-email', 'E-mail', inp('fcli-email', 'nome@exemplo.com', 'email')) +
           campo('fcli-tipo', 'Tipo', sel('fcli-tipo', ['Comprador', 'Proprietário', 'Inquilino', 'Ex-cliente', 'Contato geral'])) +
@@ -3416,8 +3595,11 @@ function limparMarcasPorId() {
 // Rodada 44: o backup é um .zip com o banco e a pasta de mídia (decisão do dono, 2026-10-04).
 // montarBackupZip() é o mesmo arquivo para o "Exportar" e para o backup automático na pasta.
 async function montarBackupZip() {
-  let pares = [];
-  try { pares = await midiaLerTudo(); } catch (e) { /* sem mídia gravada ainda */ }
+  // Se a leitura das fotos falha, não sai cópia nenhuma: uma sem as fotos passaria por boa e ocuparia
+  // o lugar da anterior, que as tem (2026-12-19; antes a falha era engolida).
+  let pares;
+  try { pares = await midiaLerTudo(); }
+  catch (e) { console.error('ler a mídia', e); throw new Error('não consegui ler as fotos e os áudios deste aparelho, e a cópia sairia sem eles'); }
   midiaFila.forEach((b, ref) => { if (!pares.some(p => p[0] === ref)) pares.push([ref, b]); });
   const usadas = refsEmUso();
   pares = pares.filter(([ref]) => usadas.has(ref));
@@ -3430,13 +3612,16 @@ async function montarBackupZip() {
     manifesto.midia.push({ ref, arquivo: nome, tipo: b.type });
   }
   arquivos.splice(1, 0, { nome: 'manifesto.json', dados: new TextEncoder().encode(JSON.stringify(manifesto, null, 2)) });
-  return { blob: zipSemCompressao(arquivos), midia: pares.length };
+  // citada pelo banco e fora do aparelho (veio da nuvem, que não leva foto): a cópia não tem de onde tirar
+  return { blob: zipSemCompressao(arquivos), midia: pares.length, faltam: usadas.size - pares.length };
 }
 async function exportDb() {
-  const { blob, midia } = await montarBackupZip();
+  let r; try { r = await montarBackupZip(); } catch (e) { return showToastErr('Backup não exportado: ' + ((e && e.message) || e) + '.'); }
+  const { blob, midia, faltam } = r;
   baixarArquivo(blob, 'ohubimob-campo-' + todayISO(0) + '.zip');
   marcarBackupFeito();
-  showToast(midia ? 'Backup exportado: banco e ' + plural(midia, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Backup exportado.');
+  showToast((midia ? 'Backup exportado: banco e ' + plural(midia, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Backup exportado.')
+    + (faltam ? ' Incompleto: ' + plural(faltam, 'foto ou áudio não está', 'fotos ou áudios não estão') + ' neste aparelho.' : ''));
 }
 // Só o .sqlite, com a mídia de volta dentro dele: é o formato que o portal (app-local.html)
 // abre. Fica como saída secundária; o backup de verdade é o .zip.
@@ -3523,7 +3708,7 @@ function precisaBackup() {
 // para saber, ao importar, que o arquivo saiu de uma versão mais nova do que a deste app. Nunca
 // diminui: passar por um app velho não faz o banco parecer velho. 0 = de antes do número.
 // Mudou tabela ou coluna em qualquer um dos dois apps? Some 1 aqui (a suíte `esquema` cobra).
-const ESQUEMA_VERSAO = 1;
+const ESQUEMA_VERSAO = 4;   // 4 (2026-12-19): abordagem nas pessoas; 3 (2026-12-19): cartório da incorporação e fase da obra no imóvel; 2 (2026-12-19): nao_contatar_em nas pessoas, incorporacao no imóvel
 function esquemaDe(banco) { return banco.exec('PRAGMA user_version')[0].values[0][0]; }
 function marcarEsquema(banco) { if (esquemaDe(banco) < ESQUEMA_VERSAO) banco.run('PRAGMA user_version = ' + ESQUEMA_VERSAO); }
 const AVISO_ESQUEMA_NOVO = 'Atenção: este arquivo foi gravado por uma versão mais nova do que a que está aberta aqui. ' +
@@ -4089,7 +4274,7 @@ async function importarBytes(bytes, midia, opts) {
   const contar = () => ({ im: q("SELECT COUNT(*) n FROM imovel WHERE codigo NOT LIKE 'MK-%'")[0].n, ld: q('SELECT COUNT(*) n FROM lead')[0].n });
   const resumo = c => plural(c.im, 'imóvel', 'imóveis') + ' e ' + plural(c.ld, 'lead', 'leads');
   const anterior = db;
-  let novo, aqui, vem, maisNovo;
+  let novo, aqui, vem, maisNovo, citadas;
   try {
     aqui = contar();
     db = novo = new SQL.Database(bytes);
@@ -4097,11 +4282,23 @@ async function importarBytes(bytes, midia, opts) {
     runMigrations();  // export antigo (antes das colunas novas) precisa das mesmas migrações do boot
     q('SELECT id FROM imovel LIMIT 1'); q('SELECT id FROM lead LIMIT 1');  // confere que é um banco deste app
     vem = contar();
+    citadas = refsEmUso();
   } catch (e) {
     db = anterior;
     showToastErr('Não consegui importar: ' + (e && e.message ? e.message : e)); return;
   }
   db = anterior;  // o banco do aparelho só sai depois da confirmação
+  // Backup incompleto (2026-12-19): foto que o banco cita e o arquivo não trouxe. A que ainda está
+  // neste aparelho fica; o que falta de verdade é dito antes de trocar, e não descoberto depois.
+  let faltam = 0;
+  if (!opts.manterMidia) {
+    midia.forEach(([ref]) => citadas.delete(ref));
+    if (citadas.size) {
+      let daqui = []; try { daqui = [...new Map([...await midiaLerTudo(), ...midiaFila])].filter(([ref]) => citadas.has(ref)); } catch (e) { /* conta como faltando */ }
+      midia = midia.concat(daqui); faltam = citadas.size - daqui.length;
+    }
+  }
+  const semFoto = faltam ? plural(faltam, 'foto ou áudio', 'fotos ou áudios') : '';
   const aplicar = async () => {
     // Já, e não depois de gravar: a folha da confirmação acabou de fechar e o "voltar" dela
     // ainda está a caminho; colapsar a pilha mais tarde somava os dois e saía do app.
@@ -4126,14 +4323,16 @@ async function importarBytes(bytes, midia, opts) {
     persist(); persistNow();
     renderAll();
     agendarSyncPush(1000);
-    showToast(opts.feito ? opts.feito : midia.length ? 'Backup importado: banco e ' + plural(midia.length, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Banco importado.');
+    showToast((opts.feito ? opts.feito : midia.length ? 'Backup importado: banco e ' + plural(midia.length, 'arquivo de mídia', 'arquivos de mídia') + '.' : 'Banco importado.')
+      + (faltam ? ' Backup incompleto: sem ' + semFoto + '.' : ''));
   };
   // Importar troca tudo, sem mesclar (revisão de 2026-11-24). Só não pergunta quando o aparelho
   // ainda está só com os dados de exemplo: aí não há nada do corretor a perder.
   let temDados = true;
   try { temDados = !!localStorage.getItem('dados:alterado'); } catch (e) { /* na dúvida, pergunta */ }
-  if (!temDados && !maisNovo) return aplicar();
-  confirmar('Substituir os dados deste aparelho?', (maisNovo ? AVISO_ESQUEMA_NOVO : '') + (opts.manterMidia
+  if (!temDados && !maisNovo && !faltam) return aplicar();
+  confirmar('Substituir os dados deste aparelho?', (maisNovo ? AVISO_ESQUEMA_NOVO : '')
+    + (faltam ? 'Atenção: este backup está incompleto. O banco cita ' + semFoto + ' que não ' + (faltam === 1 ? 'veio no arquivo nem está' : 'vieram no arquivo nem estão') + ' neste aparelho. Se você tem outra cópia, importe a outra. ' : '') + (opts.manterMidia
     ? 'A cópia da nuvem' + (opts.quando ? ', de ' + opts.quando + ',' : '') + ' tem ' + resumo(vem) + '. Ela entra no lugar do que está aqui (' + resumo(aqui) +
       ', com notas e agenda): nada é mesclado, e não dá pra desfazer. As fotos e os arquivos deste aparelho ficam.'
     : 'O backup tem ' + resumo(vem) + '. Ele entra no lugar do que está aqui (' + resumo(aqui) +
@@ -4161,13 +4360,20 @@ function importDb(evt) {
 // Rodada 33 (B1): ligar e mandar WhatsApp passam a lembrar com quem foi. Na volta pro app,
 // a ligação pergunta como foi (se ficou pelo menos 10 s fora) e a mensagem oferece
 // registrar — os dois entram na linha do tempo da pessoa.
+// Toda saída de contato pergunta aqui antes de abrir o que quer que seja (núcleo: naoContatar).
+function contatoTravado(tel, pessoa) {
+  const m = naoContatar(tel, pessoa); if (m) showToastErr(avisoNaoContatar(m));
+  return !!m;
+}
 function ligar(tel, pessoa) {
+  if (contatoTravado(tel, pessoa)) return;
   if (!tel) return showToastErr('Sem telefone cadastrado.');
   const p = pessoa ? parsePessoa(pessoa) : pessoaPorTelefone(tel);
   contatoPendente = p ? { tipo: 'ligacao', pessoa: p, t: Date.now(), saiu: false } : null;
   window.location.href = 'tel:' + tel.replace(/[^\d+]/g, '');
 }
 function abrirWhats(tel, texto, pessoa) {
+  if (contatoTravado(tel, pessoa)) return;
   if (!tel) return showToastErr('Sem telefone cadastrado.');
   const p = pessoa ? parsePessoa(pessoa) : pessoaPorTelefone(tel);
   contatoPendente = p ? { tipo: 'whatsapp', pessoa: p, texto: texto || '', t: Date.now(), saiu: false } : null;
@@ -4180,12 +4386,14 @@ async function compartilharImovel(id, mode) {
   // número do CRECI. Mandar pra um cliente numa conversa ('privado') não é anúncio.
   if (mode !== 'privado' && (!im.autorizacao_em || !cfg('creci'))) return avisoAnuncio(im, mode);
   const texto = [nomeImovel(im), [im.tipo, im.bairro].filter(Boolean).join(' · '), fmtBRL(im.valor),
-                 assinatura()].filter(Boolean).join('\n');
+                 linhaIncorporacao(im), assinatura()].filter(Boolean).join('\n');
+  const falta = mode === 'privado' ? '' : rabichoIncorporacao(im);
   if (mode === 'copy') {
-    try { await navigator.clipboard.writeText(texto); showToast('Texto do imóvel copiado.'); }
+    try { await navigator.clipboard.writeText(texto); showToast('Texto do imóvel copiado.' + falta); }
     catch (e) { showToastErr('Não consegui copiar automaticamente neste navegador.'); }
     return;
   }
+  if (falta) showToast(falta.trim());
   if (navigator.share) {
     try { await navigator.share({ title: im.nome, text: texto }); } catch (e) { /* usuário cancelou */ }
   } else {
@@ -4196,8 +4404,6 @@ async function compartilharImovel(id, mode) {
 // Plano de oportunidades de 2026-12-03 (S01): o proprietário vê o trabalho do período (visitas,
 // como terminaram, o que os compradores acharam) sem nome nem contato de quem visitou. O corretor
 // lê a prévia e escolhe mandar. A objeção é texto livre: nome, telefone e e-mail saem por filtro.
-const VISITA_NAO_ACONTECEU = ['Cancelada', 'Não compareceu'];
-function visitaNaoAconteceu(v) { return VISITA_NAO_ACONTECEU.includes(v.desfecho) || ['cancelada', 'nao_compareceu'].includes(v.status); }
 function escRegex(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function semDadoPessoal(texto) {
   let t = String(texto || '').trim();
@@ -4302,8 +4508,14 @@ function atualizarPreviaRelatorio() {
   const el = document.getElementById('rp-previa');
   if (el) el.textContent = textoRelatorioProprietario(relatorioProprietario(s.id, s.dias), nota);
 }
+// a captação ligada ao imóvel diz quem é o proprietário; sem ela, não há como saber
+function donoNaoContatar(imovelId) {
+  const nc = marcadosNaoContatar();
+  return nc.length ? q('SELECT id, telefone FROM captacao_lp WHERE imovel_id=?', [imovelId]).map(c => naoContatar(c.telefone, 'captacao:' + c.id, nc)).find(Boolean) || null : null;
+}
 async function enviarRelatorioProprietario(modo) {
   const s = window.__rp; if (!s) return;
+  const dono = donoNaoContatar(s.id); if (dono) return showToastErr(avisoNaoContatar(dono));
   const r = relatorioProprietario(s.id, s.dias), nota = val('rp-nota');
   const texto = textoRelatorioProprietario(r, nota);
   if (modo === 'copy') {
@@ -4336,7 +4548,7 @@ function rpLembreteLigado() { return cfg('rp:lembrete') !== '0'; }
 function rpEnviados() { try { return JSON.parse(cfg('rp:enviados') || '{}') || {}; } catch (e) { return {}; } }
 function imoveisParaRelatorio() {
   return q(`SELECT * FROM imovel WHERE COALESCE(status,'ativo')='ativo' ORDER BY COALESCE(prioridade, 99), nome`)
-    .filter(im => !ehAmostraMercado(im) && !ehParceria(im));
+    .filter(im => !ehAmostraMercado(im) && !ehParceria(im) && !donoNaoContatar(im.id));
 }
 function relatoriosDaSemana(hoje) {
   hoje = hoje || todayISO(0);
@@ -4509,9 +4721,10 @@ async function enviarFichaParceria() {
   const nome = 'ficha-parceria-' + f.imovel.codigo + '.json';
   const blob = new Blob([JSON.stringify(f)], { type: 'application/json' });
   try {
-    const arq = new File([blob], nome, { type: 'application/json' });
+    // o Chrome não deixa compartilhar .json (só a lista dele, que tem .txt); o conteúdo é o mesmo
+    const arq = new File([blob], nome.replace(/\.json$/, '.txt'), { type: 'text/plain' });
     if (navigator.canShare && navigator.canShare({ files: [arq] })) {
-      await navigator.share({ files: [arq], title: 'Ficha de parceria', text: f.imovel.titulo + ' — abra no OHubImob: Portfólio › Importar ficha de parceiro.' });
+      await navigator.share({ files: [arq], title: 'Ficha de parceria', text: f.imovel.titulo + ' — compartilhe este arquivo com o OHubImob, ou abra em Portfólio › Importar ficha de parceiro.' });
       return showToast('Ficha enviada.');
     }
   } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -4624,6 +4837,7 @@ function cardParceriaHTML(im) {
 function quandoVisita(v) { return v.data === todayISO(0) ? 'hoje' : v.data === todayISO(1) ? 'amanhã' : fmtDataCurta(v.data); }
 function abrirAvisar(visitaId) {
   const v = visitaFull(visitaId); if (!v) return;
+  if (contatoTravado(v.telefone, v.lead_id ? 'lead:' + v.lead_id : '')) return;
   if (!v.telefone) return showToastErr('Esta visita não tem telefone de contato.');
   const primeiro = v.lead_nome ? ' ' + v.lead_nome.split(' ')[0] : '';
   const imovel = nomeImovel({ codigo: v.codigo, nome: v.imovel_nome });
@@ -4821,28 +5035,57 @@ function linhaCampo(k, v) {
   return `<div style="margin-top:var(--s3)"><div class="eyebrow" style="color:var(--text-3)">${esc(k)}</div><div>${v}</div></div>`;
 }
 function acoesContato(tel, pessoa) {
-  const t = esc(tel || ''), p = esc(pessoa || '');
+  const t = esc(tel || ''), p = esc(pessoa || ''), m = naoContatar(tel, pessoa), eu = parsePessoa(pessoa);
+  const reps = pessoasDoTelefone(tel, pessoa), rep = reps.length ? `<p class="muted" style="margin:var(--s2) 0 0" data-repetido>Mesmo telefone em ${reps.map(linkPessoa).join(', ')}.</p>` : '';
+  if (m) {
+    const dela = eu && m.tipo === eu.tipo && m.id === eu.id;
+    return `<p style="margin:var(--s3) 0 0" data-nao-contatar><span class="pill warn">não contatar</span> ${dela ? 'desde ' + esc(fmtDataCurta(localDateOf(m.em))) + '.' : 'pelo telefone, marcado em ' + linkPessoa(m) + '.'}
+        <span class="muted">Ligação, WhatsApp, avisos e follow-up ficam travados.</span></p>
+      ${dela ? `<button class="btn btn--sm" style="margin-top:var(--s2)" onclick="alternarNaoContatar('${eu.tipo}',${eu.id},false)">Voltar a contatar</button>` : ''}${rep}`;
+  }
   return `<div class="btn-row" style="margin-top:var(--s3)">
     <button class="btn btn--grow" data-tel="${t}" data-pessoa="${p}" onclick="ligar(this.dataset.tel, this.dataset.pessoa)">${ico('telefone')}Ligar</button>
     <button class="btn btn--grow btn--ok" data-tel="${t}" data-pessoa="${p}" onclick="mensagemPessoa(this.dataset.pessoa, this.dataset.tel)">${ico('conversa')}WhatsApp</button>
-  </div>`;
+  </div>${eu ? `<button class="btn btn--sm btn--ghost" style="margin-top:var(--s2)" onclick="alternarNaoContatar('${eu.tipo}',${eu.id},true)">Não contatar</button>` : ''}${rep}`;
+}
+// ---------- não contatar e telefone repetido (2026-12-19; a regra mora no núcleo) ----------
+const linkPessoa = p => p.lixeira ? esc(p.nome || 'sem nome') + ' (na lixeira)' : objLink(p.tipo, p.id, (p.nome || 'sem nome') + ' (' + NOME_TIPO_PESSOA[p.tipo] + ')');
+function alternarNaoContatar(tipo, id, sim) {
+  const r = q(`SELECT nome, nao_contatar_em em FROM ${TABELA_PESSOA[tipo]} WHERE id=?`, [id])[0]; if (!r) return;
+  const gravar = quando => { marcarNaoContatar(tipo, id, quando); renderAll(); if (folhaAtual && folhaAtual.chave === tipo + ':' + id) openDetail(tipo, id); };
+  if (!sim) return confirmar('Voltar a contatar ' + r.nome + '?', 'Tire a marca só se a própria pessoa voltou a aceitar contato.', 'Voltar a contatar', () => { gravar(null); showToast('Contato liberado.', { label: 'Desfazer', fn: () => gravar(r.em) }); });
+  gravar(agoraISO());
+  showToast(r.nome + ' está como "não contatar".', { label: 'Desfazer', fn: () => gravar(null) });
+}
+// No cadastro, abaixo do telefone: só avisa. Salvar continua permitido e nada se junta.
+function avisarRepetido(el) {
+  const box = document.getElementById(el.id + '-rep'); if (!box) return;
+  const reps = pessoasDoTelefone(el.value), m = naoContatar(el.value);
+  box.innerHTML = (reps.length ? 'Este telefone já está em ' + reps.map(linkPessoa).join(', ') + '. ' : '') + (m ? '<b>Está como "não contatar".</b>' : '');
 }
 function blocoLinhaDoTempo(tipo, id) {
   return `<div class="between" style="margin-top:var(--s4)"><h3 class="blk-title" style="margin:0">Linha do tempo</h3>
       <button class="btn btn--sm" onclick="folhaComoFoi('${tipo}:${id}', true)">${ico('somar')}Registrar interação</button></div>
     ${linhaDoTempoHTML(tipo, id)}`;
 }
+// Grava a cada letra (o banco só vai para o disco na pausa): fechar a folha não perde o texto.
+function blocoAbordagemHTML(tipo, id) {
+  const k = 'abordagem-' + tipo;
+  return `<div class="card">${campo(k, 'Como abordar', `<textarea id="${k}" rows="2" placeholder="${esc(AJUDA_ABORDAGEM)}" oninput="gravarAbordagem('${tipo}', ${id}, this.value)">${esc(abordagemDe(tipo, id))}</textarea>`)}
+      <p class="muted" style="font-size:var(--t-sm);margin:0">Só para você. Não entra em mensagem nem em relatório.</p></div>`;
+}
 function detailClienteHTML(id) {
   const c = q('SELECT * FROM cliente WHERE id=?', [id])[0];
   if (!c) return `<div class="empty">${ico('alerta')}<p>Cliente não encontrado.</p></div>`;
   return cabecalhoDetalhe('Cliente', c.nome) + `
     <div class="card">
-      ${linhaCampo('Telefone', c.telefone ? phoneChipHTML(c.telefone) : '—')}
+      ${linhaCampo('Telefone', phoneChipHTML(c.telefone, 'cliente:' + id) || '—')}
       ${linhaCampo('E-mail', esc(c.email || '—'))}
       ${linhaCampo('Tipo', esc(c.tipo || '—'))}
       ${linhaCampo('Observações', esc(c.observacoes || '—'))}
       ${acoesContato(c.telefone, 'cliente:' + id)}
     </div>
+    ${blocoAbordagemHTML('cliente', id)}
     ${botoesNotaHTML('cliente', id)}
     <button class="btn btn--block" onclick="abrirCriar('cliente', ${id})">${ico('somar')}Criar algo ligado a este cliente</button>
     ${proximosDaPessoaHTML('cliente', id)}
@@ -4855,12 +5098,13 @@ function detailCaptacaoHTML(id) {
   if (!c) return `<div class="empty">${ico('alerta')}<p>Captação não encontrada.</p></div>`;
   return cabecalhoDetalhe('Captação', c.nome) + `
     <div class="card">
-      ${linhaCampo('Telefone', c.telefone ? phoneChipHTML(c.telefone) : '—')}
+      ${linhaCampo('Telefone', phoneChipHTML(c.telefone, 'captacao:' + id) || '—')}
       ${linhaCampo('Endereço do imóvel', esc(c.endereco || '—'))}
       ${linhaCampo('Tipo', esc(c.tipo_imovel || '—'))}
       ${linhaCampo('Motivo', esc(c.motivo || '—'))}
       ${acoesContato(c.telefone, 'captacao:' + id)}
     </div>
+    ${blocoAbordagemHTML('captacao', id)}
     ${blocoQualificacaoHTML('captacao', id)}
     ${botoesNotaHTML('captacao', id)}
     <button class="btn btn--block" onclick="captacaoVirarImovel(${id})">${ico('portfolio')}Virar imóvel do portfólio</button>
@@ -4941,6 +5185,7 @@ function detailImovelHTML(id) {
     <h3 class="blk-title">Leads interessados</h3>
     ${leads.length ? leads.map(l => `<div class="card between"><span>${objLink('lead', l.id, l.nome)}</span><span class="pill brand">${esc(l.classificacao || '—')}</span></div>`).join('')
                    : `<div class="empty">${ico('leads')}<p>Nenhum lead vinculado a este imóvel.</p></div>`}
+    ${compativeisDoImovelHTML(im)}
     <h3 class="blk-title">Notas</h3>${linkedNotasHTML('imovel_id', id)}
     <h3 class="blk-title">Arquivos vinculados</h3>${linkedArquivosHTML('imovel_id', id)}
     ${botaoApagar('imovel', id, 'Apagar imóvel')}`;
@@ -4951,7 +5196,7 @@ function detailLeadHTML(id) {
   return cabecalhoDetalhe('Lead', l.nome) + `
     <div class="card">
       <div class="between"><span class="pill warn">${esc(l.classificacao || '—')}</span><span class="pill">${esc(STAGE_LABELS[l.estagio] || l.estagio)}</span></div>
-      ${linhaCampo('Telefone', l.telefone ? phoneChipHTML(l.telefone) : '—')}
+      ${linhaCampo('Telefone', phoneChipHTML(l.telefone, 'lead:' + id) || '—')}
       ${linhaCampo('Imóvel de interesse', l.imovel_id ? objLink('imovel', l.imovel_id, nomeImovel({ codigo: l.codigo, nome: l.imovel_nome })) : esc(l.tipo_interesse || '—'))}
       ${linhaCampo('Motivação', esc(l.motivacao || '—'))}
       ${linhaCampo('Próximo passo', esc(l.proximo_passo || '—'))}
@@ -4959,7 +5204,8 @@ function detailLeadHTML(id) {
       ${linhaCampo('Estágio', `<select onchange="setLeadStage(${l.id}, this.value)" style="min-height:var(--tap);width:100%;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);color:var(--text);padding:0 var(--s3)">${Object.keys(STAGE_LABELS).map(st => `<option value="${st}" ${st === l.estagio ? 'selected' : ''}>${STAGE_LABELS[st]}</option>`).join('')}</select>`)}
       ${acoesContato(l.telefone, 'lead:' + id)}
     </div>
-    ${l.estagio === 'descartado' ? '' : blocoInteresseHTML(id)}
+    ${blocoAbordagemHTML('lead', id)}
+    ${l.estagio === 'descartado' ? '' : blocoInteresseHTML(id) + compativeisDoLeadHTML(l)}
     ${blocoQualificacaoHTML('lead', id)}
     ${l.imovel_id ? blocoSpinHTML(id, l.imovel_id, 'lead', false) : ''}
     ${botoesNotaHTML('lead', id)}
@@ -5335,19 +5581,20 @@ function quandoVence(ymd) {
   return dias <= 0 ? 'vence hoje' : 'atrasado ' + plural(dias, 'dia', 'dias');
 }
 function pendenciasDoDia(leadsComVisita) {
-  const vistos = new Set(leadsComVisita);
+  // quem está como "não contatar" não vira pendência de contato; o follow-up continua guardado
+  const vistos = new Set(leadsComVisita), nc = marcadosNaoContatar();
   const out = [];
   q(`SELECT sc.*, l.nome as lead_nome, l.telefone, l.proximo_passo, l.imovel_id, i.codigo, i.nome as imovel_nome
      FROM sequencia_contato sc JOIN lead l ON l.id=sc.lead_id LEFT JOIN imovel i ON i.id=l.imovel_id
      WHERE sc.status='agendado' AND (sc.vence_em IS NULL OR sc.vence_em <= ?) ORDER BY sc.vence_em, sc.dia`, [todayISO(0)]).forEach(r => {
-    if (vistos.has(r.lead_id)) return; vistos.add(r.lead_id);
+    if (vistos.has(r.lead_id) || naoContatar(r.telefone, 'lead:' + r.lead_id, nc)) return; vistos.add(r.lead_id);
     out.push(Object.assign(r, { _tipo: 'seq', _leadId: r.lead_id, _quando: [quandoVence(r.vence_em), canalRotulo(r.canal)].filter(Boolean).join(' · ') }));
   });
   // lead em "contato" com follow-up marcado pra frente não é pendência de hoje
   q(`SELECT l.*, i.codigo, i.nome as imovel_nome FROM lead l LEFT JOIN imovel i ON i.id=l.imovel_id
      WHERE l.estagio='contato' AND NOT EXISTS (SELECT 1 FROM sequencia_contato s WHERE s.lead_id=l.id AND s.status='agendado')
      ORDER BY l.criado_em`).forEach(r => {
-    if (vistos.has(r.id)) return; vistos.add(r.id);
+    if (vistos.has(r.id) || naoContatar(r.telefone, 'lead:' + r.id, nc)) return; vistos.add(r.id);
     out.push(Object.assign(r, { _tipo: 'lead', _leadId: r.id, _quando: fmtRelDate(r.criado_em) }));
   });
   return out;
@@ -5444,6 +5691,7 @@ function setPessoasTipo(t) { pessoasTipo = t; renderCR(); }
 function renderCaptacoes() { renderCR(); }
 function botoesContato(tel, pessoa, extra) {
   const t = esc(tel || '');
+  if (naoContatar(tel, pessoa)) return `<div class="btn-row"><span class="pill warn">não contatar</span>${extra || ''}</div>`;
   return `<div class="btn-row">
     <button class="btn btn--sm btn--grow" data-tel="${t}" data-pessoa="${pessoa}" onclick="ligar(this.dataset.tel, this.dataset.pessoa)">${ico('telefone')}Ligar</button>
     <button class="btn btn--sm btn--grow btn--ok" data-tel="${t}" data-pessoa="${pessoa}" onclick="mensagemPessoa(this.dataset.pessoa, this.dataset.tel)">${ico('conversa')}WhatsApp</button>
@@ -5515,6 +5763,8 @@ function renderCR() {
       `<button class="chip ${crFilter === st ? 'on' : ''}" onclick="setCrFilter('${st}')">${STAGE_LABELS[st]} · ${counts[st] || 0}</button>`).join('');
   }
 
+  document.getElementById('cr-origem').innerHTML = chips.hidden ? '' : linhaOrigemHTML();
+
   let html;
   if (termo) {
     const leads = q(`SELECT l.*, i.codigo, i.nome as imovel_nome FROM lead l LEFT JOIN imovel i ON i.id=l.imovel_id ORDER BY l.criado_em DESC`)
@@ -5535,6 +5785,42 @@ function renderCR() {
       || `<div class="empty">${ico('leads')}<p>Nenhum comprador em ${STAGE_LABELS[crFilter].toLowerCase()}.</p><button class="btn btn--sm" onclick="openForm('lead-venda')">Cadastrar um</button></div>`;
   }
   document.getElementById('cr-list').innerHTML = html;
+}
+
+// ---------- de onde vêm os melhores leads ----------
+// A conta é do núcleo (origemDosLeads). Aqui a linha da semana em Pessoas e a folha, onde dá para
+// corrigir o canal de cada lead.
+function linhaOrigemHTML() {
+  const r = origemDosLeads(90); if (!r.total) return '';
+  return `<button class="card card--tap row" onclick="origemSheet()">
+    <span class="row__main"><span class="row__t">De onde vêm os melhores leads</span>
+      <span class="row__s">${r.semana ? plural(r.semana, 'lead novo', 'leads novos') : 'Nenhum lead novo'} em 7 dias${r.melhor ? ' · ' + esc(r.melhor.rotulo) + ' rende mais' : ''}</span></span>
+    ${ico('chevron', 'row__chev')}</button>`;
+}
+function origemHTML(aberto) {
+  const r = origemDosLeads(90);
+  return `<h2 class="sheet__title" id="sheet-title">De onde vêm os melhores leads</h2>
+    <p style="margin:0 0 var(--s2)" id="or-frase">${esc(fraseOrigem(r))}</p>
+    <p class="muted" style="margin:0 0 var(--s3)">Leads que chegaram nos últimos ${r.dias} dias. Avançou quem teve visita feita, proposta ou venda. Toque no canal para ver os leads e corrigir a origem.</p>
+    ${r.linhas.map(g => `<details class="card or-canal" data-k="${esc(g.k)}"${g.k === aberto ? ' open' : ''}>
+      <summary class="row"><span class="row__main"><span class="row__t">${esc(g.rotulo)}</span>
+        <span class="row__s">${g.avancaram} de ${g.total} ${g.avancaram === 1 ? 'avançou' : 'avançaram'} · ${g.semana} em 7 dias</span></span>${ico('chevron', 'row__chev')}</summary>
+      ${g.leads.map(l => `<div class="field" style="margin:var(--s3) 0 0"><label for="or-${l.id}">${esc(l.nome)}${l.avancou ? ' · avançou' : ''}</label>
+        <select id="or-${l.id}" onchange="mudarOrigem(${l.id}, this)">${opcoesCanalHTML(l.canal)}</select></div>`).join('')}
+    </details>`).join('')}
+    <p class="muted" style="margin:var(--s3) 0 0">Antes de este relatório existir, lead salvo sem escolher o canal ficava como "Encontrei em campo" (ou "Site", no portal). Confira esses dois antes de confiar na conta.</p>`;
+}
+function origemSheet(aberto) { openSheet(origemHTML(aberto), { chave: 'origem', refazer: () => origemHTML(aberto), foco: false }); }
+function mudarOrigem(id, el) {
+  const antes = q('SELECT canal_origem FROM lead WHERE id=?', [id])[0].canal_origem, grupo = el.closest('.or-canal').dataset.k;
+  const grava = v => {
+    run('UPDATE lead SET canal_origem=? WHERE id=?', [v, id]); renderCR();
+    if (!sheetAberta() || !document.getElementById('or-frase')) return;
+    const y = document.getElementById('sheet').scrollTop;
+    origemSheet(grupo); document.getElementById('sheet').scrollTop = y;
+  };
+  grava(el.value);
+  showToast('Origem: ' + canalDoLead(el.value).rotulo + '.', { label: 'Desfazer', fn: () => grava(antes) });
 }
 
 // ---------- render: PORTFÓLIO ----------
@@ -5578,7 +5864,15 @@ function painelBuscaHTML(texto, f, r) {
         ${salva ? '<span class="muted" style="font-size:var(--t-sm)">busca salva</span>' : `<button class="btn btn--sm" style="white-space:nowrap" onclick="salvarBuscaUI()">${ico('check', 'ic-sm')}Salvar busca</button>`}
       </div>
       ${r.nAmostras ? `<button class="link" style="margin-top:var(--s2)" onclick="buscaComAmostras=!buscaComAmostras;renderVI()">${buscaComAmostras ? 'Esconder' : 'Mostrar'} ${plural(r.nAmostras, 'amostra de mercado', 'amostras de mercado')} que também ${r.nAmostras === 1 ? 'bate' : 'batem'}</button>` : ''}
+      ${portaisHTML(f)}
     </div>`;
+}
+// O mesmo filtro abre a busca de cada portal (núcleo: linksPortais). É link: o app não lê a página.
+function portaisHTML(f) {
+  const ls = linksPortais(f); if (!ls.length) return '';
+  return `<details style="margin-top:var(--s2)"><summary style="min-height:var(--tap);display:flex;align-items:center;cursor:pointer;color:var(--brand-text, var(--text));font-weight:600">Procurar também nos portais</summary>
+    ${ls.map(l => `<a class="btn btn--block" style="margin-top:var(--s2)" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${ico('externo')}${esc(l.nome)}</a>
+      <p class="muted" style="margin:var(--s1) 0 0;font-size:var(--t-sm)">Abre com ${esc(l.leva.join(', '))}.${l.falta.length ? ' Marque lá: ' + esc(l.falta.join(', ')) + '.' : ''}</p>`).join('')}</details>`;
 }
 function renderVI() {
   const texto = document.getElementById('vi-search').value || '', term = texto.trim().toLowerCase();
@@ -5753,6 +6047,7 @@ function alertasDoSino() {
       s: [v.lead_nome, v.imovel_nome, 'sem check-in'].filter(Boolean).join(' · '), go: `abrirVisita(${v.id})` });
   });
   q(sql + ` AND v.status='pendente' ORDER BY v.hora`, [todayISO(1)]).forEach(v => {
+    if (naoContatar(v.telefone, v.lead_id ? 'lead:' + v.lead_id : '')) return;
     out.push({ id: 'amanha:' + v.id + ':' + v.data, ic: 'conversa', t: 'Confirmar a visita de amanhã · ' + v.hora,
       s: [v.lead_nome, v.imovel_nome].filter(Boolean).join(' · '), go: `abrirAvisar(${v.id})` });
   });
@@ -5808,7 +6103,21 @@ function setVisual(v) {
   try { if (v === 'perto') localStorage.setItem('visual:v1', 'perto'); else localStorage.removeItem('visual:v1'); } catch (e) { /* ok */ }
   marcarVisual();
 }
+// Alto contraste (2026-12-19): '' segue o sistema (prefers-contrast), 'normal' e 'mais' são a escolha manual
+const pedeContraste = matchMedia('(prefers-contrast: more)');
+function contrasteEscolhido() { try { const v = localStorage.getItem('contraste:v1'); return v === 'mais' || v === 'normal' ? v : ''; } catch (e) { return ''; } }
+function aplicarContraste(v = contrasteEscolhido()) {
+  const alto = v === 'mais' || (v !== 'normal' && pedeContraste.matches), r = document.documentElement;
+  if (alto) r.setAttribute('data-contraste', 'mais'); else r.removeAttribute('data-contraste');
+  document.querySelectorAll('#seg-contraste .chip').forEach(b => { const on = b.dataset.ct === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+}
+function setContraste(v) {
+  try { if (v) localStorage.setItem('contraste:v1', v); else localStorage.removeItem('contraste:v1'); } catch (e) { /* ok */ }
+  aplicarContraste(v);
+}
+pedeContraste.addEventListener?.('change', () => aplicarContraste());
 function marcarVisual() {
+  aplicarContraste();
   const atual = document.documentElement.getAttribute('data-visual') || 'leve';
   document.querySelectorAll('#seg-visual .chip').forEach(b => { const on = b.dataset.visual === atual; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
 }
@@ -5893,12 +6202,22 @@ const ROTEIRO = [
   'Qual o prazo pra mudar?'
 ];
 let roteiroMarcado = {};
-const DESFECHOS = [
-  { k: 'Quer fazer proposta',   estagio: 'proposta', dias: 1, canal: 'WhatsApp', desc: 'Enviar condições e minuta' },
-  { k: 'Gostou, vai pensar',    estagio: 'visita',   dias: 2, canal: 'WhatsApp', desc: 'Retomar depois da visita' },
-  { k: 'Volta com outra pessoa', estagio: 'visita',  dias: 3, canal: 'Ligação',  desc: 'Agendar segunda visita' },
-  { k: 'Não serviu',            estagio: 'contato',  dias: 7, canal: 'WhatsApp', desc: 'Mandar outras opções' }
-];
+// 2026-12-19: às seis de sempre somam-se as do tipo do imóvel, que são as do roteiro SPIN (núcleo:
+// perguntasDoTipo). As seis são marcadas pela posição, como sempre foram; as do tipo, pelo texto,
+// porque a lista muda quando um fato do imóvel muda.
+function roteiroDaVisita(imovelId) {
+  const im = q('SELECT * FROM imovel WHERE id=?', [imovelId])[0];
+  return ROTEIRO.map((t, i) => ({ k: i, t })).concat(im ? perguntasDoTipo(im).map(x => ({ k: x.t, t: x.t, por: x.por, tipo: im.tipo || 'imóvel' })) : []);
+}
+function roteiroHTML(imovelId) {
+  const l = roteiroDaVisita(imovelId), doTipo = l.filter(x => x.tipo);
+  const lista = xs => `<ul class="roteiro">${xs.map(x => `<li onclick="marcarRoteiro(${l.indexOf(x)})" style="cursor:pointer">
+          ${ico(roteiroMarcado[x.k] ? 'check' : 'chevron', 'ic-sm')}
+          <span style="${roteiroMarcado[x.k] ? 'color:var(--text-3);text-decoration:line-through' : ''}">${esc(x.t)}${x.por ? `<br><span class="muted" style="font-size:var(--t-sm)">${esc(x.por)}</span>` : ''}</span></li>`).join('')}</ul>`;
+  return `<div class="card">${lista(l.filter(x => !x.tipo))}
+      ${doTipo.length ? `<div class="eyebrow" style="color:var(--text-3);margin-top:var(--s3)" data-roteiro-tipo>Para este tipo: ${esc(doTipo[0].tipo)}</div>${lista(doTipo)}` : ''}</div>`;
+}
+function podeAvisarVisita(v) { return !!v.telefone && !naoContatar(v.telefone, v.lead_id ? 'lead:' + v.lead_id : ''); }
 function visitaFull(id) {
   return q(`SELECT v.*, i.nome as imovel_nome, i.codigo, i.bairro, i.endereco, i.lat, i.lng,
                    l.nome as lead_nome, l.telefone
@@ -6000,18 +6319,14 @@ function renderVisita() {
 
     <button class="btn btn--block" style="margin-bottom:var(--s3)" onclick="editarDetalhesVisita(${v.id})">${ico('pessoa')}Pessoas, duração e lembretes</button>
 
+    ${v.lead_id && abordagemDe('lead', v.lead_id) ? `<div class="card">${linhaCampo('Como abordar', esc(abordagemDe('lead', v.lead_id)))}</div>` : ''}
+
     <h2 class="blk-title">Roteiro</h2>
-    <div class="card">
-      <ul class="roteiro">
-        ${ROTEIRO.map((p, i) => `<li onclick="marcarRoteiro(${i})" style="cursor:pointer">
-          ${ico(roteiroMarcado[i] ? 'check' : 'chevron', 'ic-sm')}
-          <span style="${roteiroMarcado[i] ? 'color:var(--text-3);text-decoration:line-through' : ''}">${p}</span></li>`).join('')}
-      </ul>
-    </div>
+    ${roteiroHTML(v.imovel_id)}
 
     ${v.lead_id ? blocoFaltaSaberHTML('lead', v.lead_id, 'Pra descobrir nesta visita') : ''}
 
-    ${blocoSpinHTML(v.lead_id, v.imovel_id, 'visita:' + v.id, true)}
+    ${blocoSpinHTML(v.lead_id, v.imovel_id, 'visita:' + v.id, true, roteiroDaVisita(v.imovel_id).map(x => x.t))}
 
     <h2 class="blk-title">Capturado nesta visita</h2>
     ${notas.length ? notas.map(notaCardHTML).join('') : `<div class="empty">${ico('mic')}<p>Nada ainda. Use os botões acima.</p></div>`}
@@ -6081,7 +6396,7 @@ function confirmarRemarcar(id, nova) {
     const novaId = insertAndGetId(`INSERT INTO visita (imovel_id, lead_id, data, hora, status) VALUES (?,?,?,?,'pendente')`, [v.imovel_id, v.lead_id, data, hora]);
     closeSheet(); renderAll();
     const msg = `Oi${primeiro}! Aqui é ${nomeCorretor()}. Deixei marcada uma nova visita (${v.imovel_nome}) pra ${quando}. Pode ser?`;
-    return showToast('Nova visita ' + quando + '.', v.telefone
+    return showToast('Nova visita ' + quando + '.', podeAvisarVisita(v)
       ? { label: 'Avisar', fn: () => abrirWhats(v.telefone, msg) }
       : { label: 'Desfazer', fn: () => { run('DELETE FROM visita WHERE id=?', [novaId]); renderAll(); } });
   }
@@ -6090,7 +6405,7 @@ function confirmarRemarcar(id, nova) {
   if (antes.inicio && !antes.fim) fecharNotifVisita();
   closeSheet(); renderAll(); if (viewAtual === 'visita') renderVisita();
   const msg = `Oi${primeiro}! Aqui é ${nomeCorretor()}. Podemos passar nossa visita (${v.imovel_nome}) pra ${quando}?`;
-  showToast('Remarcada pra ' + quando + '.', v.telefone
+  showToast('Remarcada pra ' + quando + '.', podeAvisarVisita(v)
     ? { label: 'Avisar', fn: () => abrirWhats(v.telefone, msg) }
     : { label: 'Desfazer', fn: () => restaurarVisita(id, antes) });
 }
@@ -6105,7 +6420,10 @@ function encerrarSemVisita(id, desfecho, status, msg) {
 function cancelarVisita(id) { encerrarSemVisita(id, 'Cancelada', 'cancelada', 'Visita cancelada.'); }
 function naoCompareceu(id) { encerrarSemVisita(id, 'Não compareceu', 'nao_compareceu', 'Registrado: o cliente não compareceu.'); }
 
-function marcarRoteiro(i) { roteiroMarcado[i] = !roteiroMarcado[i]; gravarRoteiro(visitaAtivaId); renderVisita(); }
+function marcarRoteiro(i) {
+  const v = visitaFull(visitaAtivaId), x = v && roteiroDaVisita(v.imovel_id)[i]; if (!x) return;
+  roteiroMarcado[x.k] = !roteiroMarcado[x.k]; gravarRoteiro(visitaAtivaId); renderVisita();
+}
 // Abrir a captura daqui já carrega o contexto: a nota nasce com visita_id, lead_id e
 // imovel_id preenchidos. É o conserto do bug de raiz da nota órfã.
 function notaDaVisita(id, modo) { return notaNoRegistro('visita', id, modo); }
@@ -6206,6 +6524,7 @@ document.addEventListener('pointerdown', () => { if (telaAcesa) armarSolturaTela
 
 function encerrarVisitaSheet(id) {
   const v = visitaFull(id); if (!v) return;
+  window.__encVisita = id;
   openSheet(`
     <h2 class="sheet__title" id="sheet-title">Como terminou?</h2>
     <div id="desfecho-chips" class="chip-row" style="flex-wrap:wrap;overflow:visible">
@@ -6244,7 +6563,9 @@ function escolherDesfecho(i) {
   const prox = document.getElementById('enc-proximo');
   if (prox && (!prox.value.trim() || prox.dataset.auto === '1')) { prox.value = d.desc; prox.dataset.auto = '1'; }
   const res = document.getElementById('enc-resumo');
-  if (res) res.textContent = `Vou agendar o follow-up em ${plural(d.dias, 'dia', 'dias')} por ${d.canal} e mover o lead pra "${STAGE_LABELS[d.estagio]}".`;
+  const vAtual = res && visitaFull(window.__encVisita);
+  if (res && vAtual && vAtual.lead_id && naoContatar(vAtual.telefone, 'lead:' + vAtual.lead_id)) res.textContent = `Não contatar: sem follow-up. O lead vai pra "${STAGE_LABELS[d.estagio]}".`;
+  else if (res) res.textContent = `Vou agendar o follow-up em ${plural(d.dias, 'dia', 'dias')} por ${d.canal} e mover o lead pra "${STAGE_LABELS[d.estagio]}".`;
 }
 function confirmarEncerramento(id) {
   const v = visitaFull(id); if (!v) return;
@@ -6252,14 +6573,15 @@ function confirmarEncerramento(id) {
   const d = DESFECHOS[window.__desfecho];
   const objecao = val('enc-objecao');
   const proximo = val('enc-proximo') || d.desc;
-  const marcadas = ROTEIRO.filter((_, i) => roteiroMarcado[i]);
+  const marcadas = roteiroDaVisita(v.imovel_id).filter(x => roteiroMarcado[x.k]).map(x => x.t);
+  const travado = !!v.lead_id && !!naoContatar(v.telefone, 'lead:' + v.lead_id);
 
   run(`UPDATE visita SET fim=?, status='confirmada', desfecho=?, objecao=?, proximo_passo=? WHERE id=?`,
     [agoraISO(), d.k, objecao, proximo, id]);
 
   if (v.lead_id) {
     run(`UPDATE lead SET estagio=?, proximo_passo=? WHERE id=?`, [d.estagio, proximo, v.lead_id]);
-    run(`INSERT INTO sequencia_contato (lead_id,dia,canal,descricao,status,vence_em) VALUES (?,?,?,?,'agendado',?)`,
+    if (!travado) run(`INSERT INTO sequencia_contato (lead_id,dia,canal,descricao,status,vence_em) VALUES (?,?,?,?,'agendado',?)`,
       [v.lead_id, d.dias, d.canal, proximo, todayISO(d.dias)]);
     // a visita é uma interação: entra na linha do tempo e na qualificação com o humor
     registrarInteracao({ tipo: 'lead', id: v.lead_id }, 'visita', d.k, objecao ? 'Objeção: ' + objecao : null,
@@ -6282,8 +6604,8 @@ function confirmarEncerramento(id) {
   renderVisita();
 
   const msg = `Oi${v.lead_nome ? ' ' + v.lead_nome.split(' ')[0] : ''}! Obrigado pela visita${v.data === todayISO(0) ? ' de hoje' : ''} (${v.imovel_nome}). ${proximo}`;
-  showToast('Visita encerrada · follow-up em ' + plural(d.dias, 'dia', 'dias') + '.',
-    v.telefone ? { label: 'Mandar zap', fn: () => abrirWhats(v.telefone, msg) } : null);
+  showToast(travado ? 'Visita encerrada, sem follow-up: não contatar.' : 'Visita encerrada · follow-up em ' + plural(d.dias, 'dia', 'dias') + '.',
+    podeAvisarVisita(v) ? { label: 'Mandar zap', fn: () => abrirWhats(v.telefone, msg) } : null);
 }
 
 // =============================================================================
@@ -6302,40 +6624,12 @@ function haversineKm(a, b) {
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(s));
 }
-// vizinho-mais-próximo: da origem, vai sempre pro ponto mais perto ainda não visitado.
-// Não é a rota ótima (isso é o problema do caixeiro viajante), e não precisa ser —
-// com 3 a 6 paradas a diferença é irrelevante e o resultado é explicável.
-// vizinho-mais-próximo: da origem, vai sempre pro ponto mais perto ainda não visitado.
-// Não é a rota ótima (isso é o problema do caixeiro viajante), e não precisa ser — com 3
-// a 6 paradas a diferença é irrelevante e o resultado é explicável.
-function ordenarPorProximidade(paradas, origem) {
-  const restantes = paradas.slice();
-  let atual = origem || restantes[0];
-  const ordem = [];
-  while (restantes.length) {
-    let melhor = 0, melhorD = Infinity;
-    restantes.forEach((p, i) => { const d = haversineKm(atual, p); if (d < melhorD) { melhorD = d; melhor = i; } });
-    const escolhido = restantes.splice(melhor, 1)[0];
-    escolhido._km = (origem || ordem.length) ? melhorD : 0;
-    ordem.push(escolhido);
-    atual = escolhido;
-  }
-  return ordem;
-}
-function somaKm(lista) { return lista.reduce((s, p) => s + (p._km || 0), 0); }
-// distância entre paradas consecutivas na ordem em que já estão
-function marcarDistancias(lista, origem) {
-  let ant = origem;
-  lista.forEach(p => {
-    p._km = (ant && p.lat != null && p.lng != null && ant.lat != null) ? haversineKm(ant, p) : null;
-    if (p.lat != null) ant = p;
-  });
-  return lista;
-}
+// ordenar por proximidade, somar km e a ordem planejada (rota do dia) vêm do núcleo, seção busca
 // A agenda manda: visita tem hora marcada com cliente do outro lado, então a ordem padrão
 // é a do relógio. A ordem mais curta é oferecida como sugestão, com o ganho em km escrito
 // e o aviso de que seguir por ela significa remarcar horário — nunca aplicada sozinha.
-let rotaModo = 'agenda';
+// Sem escolha feita aqui, vale a ordem planejada no portal, quando existe.
+let rotaModo = null;
 function setRotaModo(m) { rotaModo = m; renderRota(); }
 function renderRota() {
   const body = document.getElementById('rota-body');
@@ -6348,18 +6642,23 @@ function renderRota() {
   const comGeo = paradas.filter(p => p.lat != null && p.lng != null);
   const semGeo = paradas.length - comGeo.length;
   const podeCalcular = comGeo.length >= 2;
+  const plano = rotaPlanejada(todayISO(0));
+  const modo = rotaModo === 'planejada' && !plano ? 'agenda' : rotaModo || (plano ? 'planejada' : 'agenda');
 
   let lista, kmAgenda = null, kmCurta = null;
   if (podeCalcular) {
     kmAgenda = somaKm(marcarDistancias(paradas.slice(), posicaoAtual));
     const curta = ordenarPorProximidade(comGeo.slice(), posicaoAtual);
     kmCurta = somaKm(curta);
-    lista = rotaModo === 'curta'
+    lista = modo === 'curta'
       ? curta.concat(paradas.filter(p => p.lat == null || p.lng == null))
       : marcarDistancias(paradas.slice(), posicaoAtual);
   } else {
     lista = paradas;
   }
+  let kmModo = modo === 'curta' ? kmCurta : kmAgenda;
+  if (modo === 'planejada') { lista = marcarDistancias(aplicarRota(paradas, plano), posicaoAtual); if (podeCalcular) kmModo = somaKm(lista); }
+  const contra = modo === 'planejada' ? rotaContraRelogio(lista) : [];
   // check-in por proximidade: 150 m cobre o erro de GPS urbano sem acender o aviso no
   // quarteirão errado.
   if (posicaoAtual) lista.forEach(p => {
@@ -6372,15 +6671,17 @@ function renderRota() {
     <div class="card card--sunken">
       <div class="between">
         <span><b>${plural(lista.length, 'parada hoje', 'paradas hoje')}</b></span>
-        ${kmAgenda != null ? `<span class="num">${fmtKm(rotaModo === 'curta' ? kmCurta : kmAgenda)}</span>` : ''}
+        ${kmAgenda != null ? `<span class="num">${fmtKm(kmModo)}</span>` : ''}
       </div>
-      ${podeCalcular ? `
+      ${podeCalcular || plano ? `
         <div class="chip-row" style="margin-top:var(--s3);padding-bottom:0">
-          <button class="chip ${rotaModo === 'agenda' ? 'on' : ''}" onclick="setRotaModo('agenda')">Ordem da agenda</button>
-          <button class="chip ${rotaModo === 'curta' ? 'on' : ''}" onclick="setRotaModo('curta')">Rota mais curta</button>
+          ${plano ? `<button class="chip ${modo === 'planejada' ? 'on' : ''}" onclick="setRotaModo('planejada')">Planejada</button>` : ''}
+          <button class="chip ${modo === 'agenda' ? 'on' : ''}" onclick="setRotaModo('agenda')">Ordem da agenda</button>
+          ${podeCalcular ? `<button class="chip ${modo === 'curta' ? 'on' : ''}" onclick="setRotaModo('curta')">Rota mais curta</button>` : ''}
         </div>
         <p class="muted" style="margin:var(--s3) 0 0">
-          ${rotaModo === 'agenda'
+          ${modo === 'planejada' ? 'Na ordem planejada no portal.' + contra.map(x => ` A parada das ${esc(x.parada.hora)} ficou depois da das ${esc(x.depoisDe.hora)}: combine o novo horário com o cliente.`).join('')
+            : modo === 'agenda'
             ? (economia > 0.3
                 ? `Na ordem marcada. Ir pela rota mais curta economizaria ${fmtKm(economia)} — mas significa remarcar horário com o cliente.`
                 : 'Na ordem marcada. A rota mais curta daria quase o mesmo caminho.')
@@ -6522,6 +6823,7 @@ function apagar(tipo, id) {
   const row = q(`SELECT * FROM ${c.tabela} WHERE id=?`, [id])[0]; if (!row) return;
   const pacote = { tipo, row, filhos: c.filhos.map(([t, col, extra]) => [t, q(`SELECT * FROM ${t} WHERE ${col}=?${extra ? ' AND ' + extra : ''}`, [id])]) };
   let lid;
+  const marca = TABELA_PESSOA[tipo] ? avisoMarcaSai(tipo, id) : '';
   try {
     db.run('BEGIN');
     db.run('INSERT INTO lixeira (tabela, rotulo, dados, apagado_em) VALUES (?,?,?,?)', [tipo, c.rot(row), JSON.stringify(pacote), agoraISO()]);
@@ -6542,7 +6844,7 @@ function apagar(tipo, id) {
   if (viewAtual === 'lixo') renderLixeira();
   if (c.depois) c.depois(row);
   const visitas = (pacote.filhos.find(([t]) => t === 'visita') || [null, []])[1].length;
-  showToast('Apagado: ' + c.rot(row) + (visitas ? ' e ' + plural(visitas, 'visita', 'visitas') : '') + ' · fica 30 dias na lixeira', { label: 'Desfazer', fn: () => restaurar(lid) });
+  showToast('Apagado: ' + c.rot(row) + (visitas ? ' e ' + plural(visitas, 'visita', 'visitas') : '') + ' · fica 30 dias na lixeira' + (marca ? '. ' + marca : ''), { label: 'Desfazer', fn: () => restaurar(lid) });
 }
 function restaurar(lid) {
   const r = q('SELECT * FROM lixeira WHERE id=?', [lid])[0];
@@ -6599,52 +6901,32 @@ function renderLixeira() {
   const body = document.getElementById('lixo-body'); if (!body) return;
   const rows = q('SELECT id, tabela, rotulo, apagado_em FROM lixeira ORDER BY id DESC');
   body.innerHTML = `<p class="muted" style="margin:0 0 var(--s3)">O que foi apagado fica aqui por 30 dias e volta com tudo que estava ligado a ele.</p>` +
-    (rows.length ? rows.map(r => `<div class="card between">
+    (rows.length ? rows.map(r => `<div class="card"><div class="between">
         <span style="min-width:0"><b>${esc(r.rotulo || '')}</b><br><span class="row__s">${esc((APAGAVEIS[r.tabela] || {}).nome || r.tabela)} · apagado ${esc(fmtRelDate(r.apagado_em))}</span></span>
-        <button class="btn btn--sm" onclick="restaurar(${r.id})">${ico('reset')}Restaurar</button></div>`).join('')
+        <button class="btn btn--sm" onclick="restaurar(${r.id})">${ico('reset')}Restaurar</button></div>${TABELA_PESSOA[r.tabela] ? `
+        <button class="btn btn--ghost btn--block" style="color:var(--danger)" onclick="apagarDaLixeiraDeVez(${r.id})">${ico('lixeira')}Apagar de vez</button>` : ''}</div>`).join('')
       : `<div class="empty">${ico('lixeira')}<p>A lixeira está vazia.</p></div>`);
 }
 
 // ---------- apagar de vez os dados de uma pessoa (plano de oportunidades, trilha 4) ----------
-// A lixeira guarda 30 dias e, vencida, deixa as notas e os arquivos (só solta o vínculo).
-// Isto é o contrário: quando a pessoa pede para sair, sai ela e tudo o que fala dela, sem
-// lixeira e sem Desfazer. A visita fica no histórico do imóvel, sem o nome (é o que o
-// relatório do proprietário conta), e as cópias que o próprio app fez são refeitas.
+// A conta, o texto e a retirada do banco moram no núcleo (apagarPessoaDeVezBanco), iguais aos do
+// portal. Aqui ficam a folha e as cópias que este app faz, que são refeitas sem a pessoa.
 function botaoApagarDeVez(tipo, id) {
   return `<button class="btn btn--ghost btn--block" style="color:var(--danger)" onclick="apagarPessoaDeVezSheet('${tipo}', ${id})">${ico('lixeira')}Apagar de vez os dados desta pessoa</button>`;
 }
-function pessoaDeVezContas(tipo, id) {
-  const col = COLUNA_PESSOA[tipo], lead = tipo === 'lead';
-  const n = (sql, p) => { try { return q(sql, p)[0].n; } catch (e) { return 0; } };
-  return {
-    contatos: n(`SELECT COUNT(*) n FROM interacao WHERE ${col}=?`, [id]),
-    notas: n(`SELECT COUNT(*) n FROM nota WHERE ${col}=?` + (lead ? ' OR visita_id IN (SELECT id FROM visita WHERE lead_id=?)' : ''), lead ? [id, id] : [id]),
-    arquivos: tipo === 'captacao' ? 0 : n(`SELECT COUNT(*) n FROM documento_carteira WHERE ${col}=?`, [id]),
-    tarefas: n('SELECT COUNT(*) n FROM tarefa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]),
-    retornos: lead ? n('SELECT COUNT(*) n FROM sequencia_contato WHERE lead_id=?', [id]) : 0,
-    visitas: lead ? n('SELECT COUNT(*) n FROM visita WHERE lead_id=?', [id]) : 0,
-    marcada: n('SELECT COUNT(*) n FROM agenda_pessoa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id])
-  };
-}
-function pessoaDeVezLista(c) {
-  const partes = ['a ficha'];
-  if (c.contatos) partes.push(plural(c.contatos, 'contato registrado', 'contatos registrados'));
-  if (c.notas) partes.push(plural(c.notas, 'nota', 'notas') + ' (com foto e áudio)');
-  if (c.arquivos) partes.push(plural(c.arquivos, 'arquivo', 'arquivos'));
-  if (c.tarefas) partes.push(plural(c.tarefas, 'tarefa', 'tarefas'));
-  if (c.retornos) partes.push(plural(c.retornos, 'retorno marcado', 'retornos marcados'));
-  return partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0];
+function apagarDaLixeiraDeVez(lid) {
+  const l = q('SELECT tabela, dados FROM lixeira WHERE id=?', [lid])[0];
+  if (!l) return showToastErr('Esse item não está mais na lixeira.');
+  let p; try { p = JSON.parse(l.dados); } catch (e) { return showToastErr('Não consegui ler o item da lixeira.'); }
+  apagarPessoaDeVezSheet(l.tabela, p.row.id);
 }
 function apagarPessoaDeVezSheet(tipo, id) {
-  const tab = TABELA_PESSOA[tipo]; if (!tab) return;
-  const p = q(`SELECT id, nome FROM ${tab} WHERE id=?`, [id])[0]; if (!p) return;
-  const c = pessoaDeVezContas(tipo, id);
-  const linha = t => `<p class="muted" style="margin:0 0 var(--s3)">${t}</p>`;
+  if (!TABELA_PESSOA[tipo]) return;
+  const p = pessoaDeVezFicha(tipo, id); if (!p) return;
+  const linha = linhaDeVez;
   openSheet(`
     <h2 class="sheet__title" id="sheet-title">Apagar de vez os dados de ${esc(p.nome || 'esta pessoa')}?</h2>
-    ${linha('<b>Sai do aparelho, sem lixeira e sem Desfazer:</b> ' + esc(pessoaDeVezLista(c)) + '.')}
-    ${c.visitas ? linha('<b>Fica:</b> ' + esc(plural(c.visitas, 'visita', 'visitas')) + ' no histórico do imóvel, sem o nome da pessoa.') : ''}
-    ${c.marcada ? linha('Os compromissos em que ela estava marcada ficam, sem ela.') : ''}
+    ${deVezAntesHTML(tipo, id)}
     ${bkpPasta ? linha('A cópia na pasta de backup é refeita agora, e as cópias automáticas anteriores, que ainda têm esta pessoa, saem da pasta.') : ''}
     ${nuvemChave ? linha('A cópia na nuvem é trocada por uma nova, sem esta pessoa.') : ''}
     ${linha('Arquivo que você exportou à mão, ou levou para outro lugar, o app não alcança: apague por lá.')}
@@ -6653,74 +6935,17 @@ function apagarPessoaDeVezSheet(tipo, id) {
       <button class="btn btn--danger btn--grow" id="devez-ok" onclick="apagarPessoaDeVez('${tipo}', ${id})">Apagar de vez</button>
     </div>`, { foco: false });
 }
-// O que está na lixeira e fala da pessoa sai junto; visita guardada dentro de um imóvel
-// apagado perde o nome, como as que estão no banco.
-function lixeiraSemPessoa(tipo, id, visitas) {
-  const col = COLUNA_PESSOA[tipo];
-  q('SELECT id, tabela, dados FROM lixeira').forEach(l => {
-    let p; try { p = JSON.parse(l.dados); } catch (e) { return; }
-    const r = p.row || {};
-    const dela = (l.tabela === tipo && r.id === id) || r[col] === id || (r.pessoa_tipo === tipo && r.pessoa_id === id)
-      || (r.visita_id != null && visitas.has(r.visita_id));
-    if (dela) { db.run('DELETE FROM lixeira WHERE id=?', [l.id]); return; }
-    let mudou = false;
-    (p.filhos || []).forEach(f => {
-      if (f[0] === 'agenda_pessoa') {
-        const fica = f[1].filter(x => !(x.pessoa_tipo === tipo && x.pessoa_id === id));
-        if (fica.length !== f[1].length) { f[1] = fica; mudou = true; }
-      } else if (f[0] === 'visita' && tipo === 'lead') {
-        f[1].forEach(x => { if (x.lead_id === id) { x.lead_id = null; x.proximo_passo = null; mudou = true; } });
-      }
-    });
-    if (mudou) db.run('UPDATE lixeira SET dados=? WHERE id=?', [JSON.stringify(p), l.id]);
-  });
-}
 async function apagarPessoaDeVez(tipo, id) {
-  const tab = TABELA_PESSOA[tipo], col = COLUNA_PESSOA[tipo]; if (!tab) return;
-  const p = q(`SELECT id, nome FROM ${tab} WHERE id=?`, [id])[0]; if (!p) return;
+  if (!TABELA_PESSOA[tipo]) return;
+  const p = pessoaDeVezFicha(tipo, id); if (!p) return;
   const botao = document.getElementById('devez-ok'); if (botao) botao.disabled = true;
   const c = pessoaDeVezContas(tipo, id);
-  // tabelas que só o portal usa: o banco do campo as tem vazias, um .sqlite antigo pode não ter
-  const tenta = (sql, par) => { try { db.run(sql, par); } catch (e) { /* tabela ausente: nada a apagar */ } };
-  try {
-    db.run('BEGIN');
-    const visitas = new Set(tipo === 'lead' ? q('SELECT id FROM visita WHERE lead_id=?', [id]).map(v => v.id) : []);
-    if (tipo === 'lead') {
-      db.run('DELETE FROM nota WHERE visita_id IN (SELECT id FROM visita WHERE lead_id=?)', [id]);
-      db.run('UPDATE visita SET lead_id=NULL, proximo_passo=NULL WHERE lead_id=?', [id]);
-      db.run('DELETE FROM sequencia_contato WHERE lead_id=?', [id]);
-      tenta('DELETE FROM clausula WHERE documento_id IN (SELECT id FROM documento WHERE lead_id=?)', [id]);
-      tenta('UPDATE comissao SET documento_id=NULL WHERE documento_id IN (SELECT id FROM documento WHERE lead_id=?)', [id]);
-      tenta('DELETE FROM proposta WHERE lead_id=?', [id]);
-      tenta('DELETE FROM documento WHERE lead_id=?', [id]);
-      tenta('DELETE FROM pos_venda_evento WHERE lead_id=?', [id]);
-    }
-    db.run(`DELETE FROM interacao WHERE ${col}=?`, [id]);
-    db.run(`DELETE FROM nota WHERE ${col}=?`, [id]);
-    if (tipo !== 'captacao') {
-      db.run(`UPDATE checklist_item SET documento_id=NULL WHERE documento_id IN (SELECT id FROM documento_carteira WHERE ${col}=?)`, [id]);
-      db.run(`DELETE FROM documento_carteira WHERE ${col}=?`, [id]);
-    }
-    if (tipo !== 'cliente') db.run(`DELETE FROM qualificacao_resposta WHERE ${col}=?`, [id]);
-    db.run('DELETE FROM agenda_pessoa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]);
-    db.run('DELETE FROM tarefa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]);
-    db.run(`DELETE FROM ${tab} WHERE id=?`, [id]);
-    lixeiraSemPessoa(tipo, id, visitas);
-    db.run('COMMIT');
-  } catch (e) {
-    try { db.run('ROLLBACK'); } catch (_) { /* ok */ }
+  try { apagarPessoaDeVezBanco(tipo, id); } catch (e) {
     if (botao) botao.disabled = false;
     return showToastErr('Não consegui apagar: ' + (e.message || e));
   }
-  // linha apagada continua legível nas páginas livres do arquivo do banco, que é o que vai
-  // para as cópias; o VACUUM reescreve o arquivo sem elas
-  try { db.run('VACUUM'); } catch (e) { /* segue: a linha saiu, só o arquivo não encolheu */ }
-  // rascunho de formulário aberto a partir da ficha dela
-  try {
-    Object.keys(localStorage).filter(k => k.indexOf('rascunho:v1:') === 0 && k.slice(-(tipo.length + 1 + String(id).length)) === tipo + '-' + id)
-      .forEach(k => localStorage.removeItem(k));
-  } catch (e) { /* sem storage */ }
   persist();
+  agendarSyncPush(500);   // o aviso marcado no serviço para a visita cancelada sai de lá
   renderAll();
   if (viewAtual === 'lixo') renderLixeira();
   // as cópias que o app fez ainda têm a pessoa: a marca "urgente" fica até a cópia nova sair
@@ -6734,13 +6959,12 @@ async function apagarPessoaDeVez(tipo, id) {
   pessoaApagadaSheet(p.nome, c, res);
 }
 function pessoaApagadaSheet(nome, c, res) {
-  const linha = t => `<p class="muted" style="margin:0 0 var(--s3)">${t}</p>`;
+  const linha = linhaDeVez;
   const primeiro = String(nome || '').trim().split(/\s+/)[0] || '';
   window.__devezBusca = () => { buscaTermo = primeiro; abrirBusca(); };
   openSheet(`
     <h2 class="sheet__title" id="sheet-title">Dados apagados</h2>
-    ${linha('Saiu do aparelho: ' + esc(pessoaDeVezLista(c)) + '.')}
-    ${c.visitas ? linha(esc(plural(c.visitas, 'visita ficou', 'visitas ficaram')) + ' no histórico do imóvel, sem o nome.') : ''}
+    ${deVezDepoisHTML(c)}
     ${res.pasta === true ? linha('A pasta de backup ficou só com a cópia de agora.') : ''}
     ${res.pasta === false ? linha('<b>Não consegui refazer a cópia da pasta de backup.</b> As cópias que estão lá ainda têm esta pessoa. O app tenta de novo sozinho; ou grave agora em Mais › Dados locais.') : ''}
     ${res.nuvem === true ? linha('A cópia na nuvem foi trocada.') : ''}
@@ -6956,7 +7180,7 @@ function escolherResultado(el, i) {
 function salvarComoFoi(pessoaTxt) {
   const p = parsePessoa(pessoaTxt), cf = window.__cf; if (!p || !cf) return;
   if (cf.res == null) return showToastErr('Escolha como foi.');
-  const r = RESULTADOS_CONTATO[cf.res], texto = val('cf-texto'), dias = p.tipo === 'lead' ? cf.prox : 0;
+  const r = RESULTADOS_CONTATO[cf.res], texto = val('cf-texto'), dias = p.tipo === 'lead' && !naoContatar((q('SELECT telefone FROM lead WHERE id=?', [p.id])[0] || {}).telefone, 'lead:' + p.id) ? cf.prox : 0;
   const iid = registrarInteracao(p, cf.canal, r.k, texto, {
     humor: cf.humor, sinais: Object.keys(cf.sinais), impressao: val('cf-impressao') });
   const respIds = Object.keys(cf.resp).map(k => gravarResposta(p, k, cf.resp[k], iid));
@@ -7015,6 +7239,236 @@ function pessoaPorTelefone(tel) {
   }
   return null;
 }
+// ---------- telefone repetido e "não contatar" (2026-12-19) ----------
+// Compara os 8 últimos dígitos (o nono dígito e o 55 não atrapalham) e o DDD, quando os dois têm.
+function foneChave(tel) {
+  let d = String(tel || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  else if (d.startsWith('0')) { d = d.slice(1); if (d.length > 11 && !d.startsWith('55')) d = d.slice(2); }   // zero de tronco e operadora
+  if (d.length > 11 && d.startsWith('55')) d = d.slice(2);
+  return { ddd: d.length >= 10 ? d.slice(0, 2) : '', fim: d.length >= 8 ? d.slice(-8) : '' };
+}
+function mesmoTelefone(a, b) {
+  const x = foneChave(a), y = foneChave(b);
+  return !!x.fim && x.fim === y.fim && (!x.ddd || !y.ddd || x.ddd === y.ddd);
+}
+// Quem já está cadastrado com este telefone. Só serve para avisar: nada se junta nem se apaga.
+// Os números de teste ficam de fora, porque os exemplos dividem os mesmos três.
+function pessoasDoTelefone(tel, exceto) {
+  if (!foneChave(tel).fim || TEST_PHONES.some(t => mesmoTelefone(t, tel))) return [];
+  return ['lead', 'cliente', 'captacao'].flatMap(tipo => q(`SELECT id, nome, telefone FROM ${TABELA_PESSOA[tipo]} ORDER BY id`)
+    .filter(r => mesmoTelefone(r.telefone, tel) && tipo + ':' + r.id !== exceto).map(r => ({ tipo, id: r.id, nome: r.nome })));
+}
+const NOME_TIPO_PESSOA = { lead: 'comprador', cliente: 'cliente', captacao: 'captação' };
+// A marca vale para a pessoa e para o número: marcada na ficha de cliente, trava também o lead com o
+// mesmo telefone. Toda saída de contato dos dois apps pergunta aqui antes de abrir qualquer coisa.
+function marcadosNaoContatar() {
+  return ['lead', 'cliente', 'captacao'].flatMap(tipo => q(`SELECT id, nome, telefone, nao_contatar_em em FROM ${TABELA_PESSOA[tipo]} WHERE nao_contatar_em IS NOT NULL`)
+    .map(r => Object.assign(r, { tipo })))
+    // ficha marcada que foi para a lixeira: o pedido continua valendo para o número
+    .concat(q(`SELECT tabela, dados FROM lixeira WHERE tabela IN ('lead','cliente','captacao') AND dados LIKE '%"nao_contatar_em":"%'`).map(l => {
+      let r = {}; try { r = JSON.parse(l.dados).row || {}; } catch (e) { /* pacote ilegível: ignora */ }
+      return { id: 0, pid: r.id, nome: r.nome, telefone: r.telefone, em: r.nao_contatar_em, tipo: l.tabela, lixeira: true };
+    }).filter(m => m.em));
+}
+// `pessoa` é 'tipo:id' (ou vazio); `lista` evita consultar de novo a cada linha de uma tela.
+function naoContatar(tel, pessoa, lista) {
+  const l = lista || marcadosNaoContatar();
+  return l.find(m => m.tipo + ':' + m.id === pessoa) || l.find(m => mesmoTelefone(m.telefone, tel)) || null;
+}
+function avisoNaoContatar(m) { return 'Contato bloqueado: ' + m.nome + ' está como "não contatar" desde ' + fmtDataCurta(localDateOf(m.em)) + '.'; }
+// O que acontece com a marca quando a ficha sai: apagada de vez, some agora; na lixeira, vale até ela vencer.
+function avisoMarcaSai(tipo, id, deVez) {
+  const l = marcadosNaoContatar(), eu = l.find(m => m.tipo === tipo && (m.pid || m.id) === id); if (!eu) return '';
+  const outra = l.find(m => m !== eu && !m.lixeira && mesmoTelefone(m.telefone, eu.telefone));
+  return (deVez ? 'A marca "não contatar" some junto' : 'A marca "não contatar" continua valendo na lixeira e some com a ficha em 30 dias')
+    + (outra ? '. O número continua bloqueado pela ficha de ' + outra.nome + '.' : '; depois disso o app não bloqueia mais esse número. Se a pessoa for cadastrada de novo, marque outra vez.');
+}
+function marcarNaoContatar(tipo, id, quando) {
+  if (!TABELA_PESSOA[tipo]) return;
+  run(`UPDATE ${TABELA_PESSOA[tipo]} SET nao_contatar_em=? WHERE id=?`, [quando || null, id]);
+}
+// ---------- apagar de vez os dados de uma pessoa (campo desde 2026-12-14; portal desde 2026-12-19) ----------
+// A lixeira guarda 30 dias e, vencida, deixa as notas e os arquivos (só solta o vínculo).
+// Isto é o contrário: quando a pessoa pede para sair, sai ela e tudo o que fala dela, sem
+// lixeira e sem Desfazer. A visita fica no histórico do imóvel, sem o nome (é o que o
+// relatório do proprietário conta). Aqui moram a conta, o texto e a retirada do banco; a folha e
+// as cópias que cada app faz ficam no app.
+// Visita que ainda não aconteceu: sem a pessoa, não há quem levar. Cancela em vez de ficar na
+// agenda sem nome. A que já passou, ou já começou, continua como está.
+const VISITA_FUTURA = "data >= ? AND inicio IS NULL AND fim IS NULL AND COALESCE(status, '') NOT IN ('cancelada', 'nao_compareceu', 'realizada')";
+function visitaFutura(v) { return v.data >= todayISO(0) && !v.inicio && !v.fim && !['cancelada', 'nao_compareceu', 'realizada'].includes(v.status); }
+function visitaSemPessoa(v) {
+  if (visitaFutura(v)) Object.assign(v, { status: 'cancelada', fim: agoraISO(), desfecho: 'Cancelada' });
+  return Object.assign(v, { lead_id: null, proximo_passo: null });
+}
+// A pessoa pode já estar na lixeira: a ficha fica no pacote de lá. O campo deixa notas e visitas no
+// banco, apontando para o mesmo id; o portal leva tudo no pacote. As duas formas valem aqui.
+function pessoaNaLixeira(tipo, id) {
+  for (const l of q('SELECT dados FROM lixeira WHERE tabela=? ORDER BY id DESC', [tipo])) {
+    try { const p = JSON.parse(l.dados); if (p.row && p.row.id === id) return p; } catch (e) { /* item ilegível */ }
+  }
+  return null;
+}
+// Linhas guardadas dentro de qualquer pacote da lixeira: o dela, ou o do imóvel que ela visitou.
+function guardadosNaLixeira(t) {
+  return q('SELECT dados FROM lixeira').flatMap(l => {
+    try { return (JSON.parse(l.dados).filhos || []).filter(f => f[0] === t).flatMap(f => f[1]); } catch (e) { return []; }
+  });
+}
+function pessoaDeVezFicha(tipo, id) {
+  const p = q(`SELECT id, nome FROM ${TABELA_PESSOA[tipo]} WHERE id=?`, [id])[0];
+  return p || (pessoaNaLixeira(tipo, id) || {}).row || null;
+}
+function pessoaDeVezContas(tipo, id) {
+  const col = COLUNA_PESSOA[tipo], lead = tipo === 'lead';
+  const suas = guardadosNaLixeira('visita').filter(v => lead && v.lead_id === id), idsSuas = suas.map(v => v.id).filter(Number.isInteger);
+  const linhas = t => t === 'visita' ? suas : guardadosNaLixeira(t).filter(x => x[col] === id || (t === 'nota' && idsSuas.includes(x.visita_id)));
+  const naLixeira = t => linhas(t).length;
+  const n = (sql, p) => { try { return q(sql, p)[0].n; } catch (e) { return 0; } };
+  const doLead = t => lead ? n(`SELECT COUNT(*) n FROM ${t} WHERE lead_id=?`, [id]) + naLixeira(t) : 0;
+  return {
+    contatos: n(`SELECT COUNT(*) n FROM interacao WHERE ${col}=?`, [id]) + naLixeira('interacao'),
+    notas: n(`SELECT COUNT(*) n FROM nota WHERE ${col}=?` + (lead ? ` OR visita_id IN (SELECT id FROM visita WHERE lead_id=?) OR visita_id IN (${idsSuas.join(',')})` : ''), lead ? [id, id] : [id]) + naLixeira('nota'),
+    arquivos: tipo === 'captacao' ? 0 : n(`SELECT COUNT(*) n FROM documento_carteira WHERE ${col}=?`, [id]),
+    tarefas: n('SELECT COUNT(*) n FROM tarefa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]),
+    retornos: doLead('sequencia_contato'), propostas: doLead('proposta'), documentos: doLead('documento'),
+    comissoes: lead ? n('SELECT COUNT(*) n FROM comissao WHERE documento_id IN (SELECT id FROM documento WHERE lead_id=?)', [id])
+      + linhas('documento').reduce((s, d) => s + n('SELECT COUNT(*) n FROM comissao WHERE documento_id=?', [d.id]), 0) : 0,
+    visitas: doLead('visita'),
+    futuras: lead ? n('SELECT COUNT(*) n FROM visita WHERE lead_id=? AND ' + VISITA_FUTURA, [id, todayISO(0)]) + linhas('visita').filter(visitaFutura).length : 0,
+    marcada: n('SELECT COUNT(*) n FROM agenda_pessoa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id])
+      + guardadosNaLixeira('agenda_pessoa').filter(x => x.pessoa_tipo === tipo && x.pessoa_id === id && x.item_tipo === 'compromisso').length
+  };
+}
+function pessoaDeVezLista(c) {
+  const partes = ['a ficha'];
+  if (c.contatos) partes.push(plural(c.contatos, 'contato registrado', 'contatos registrados'));
+  if (c.notas) partes.push(plural(c.notas, 'nota', 'notas') + ' (com foto e áudio)');
+  if (c.arquivos) partes.push(plural(c.arquivos, 'arquivo', 'arquivos'));
+  if (c.tarefas) partes.push(plural(c.tarefas, 'tarefa', 'tarefas'));
+  if (c.retornos) partes.push(plural(c.retornos, 'retorno marcado', 'retornos marcados'));
+  if (c.propostas) partes.push(plural(c.propostas, 'proposta', 'propostas'));
+  if (c.documentos) partes.push(plural(c.documentos, 'contrato ou documento da venda', 'contratos ou documentos da venda'));
+  return partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0];
+}
+const linhaDeVez = t => `<p class="muted" style="margin:0 0 var(--s3)">${t}</p>`;
+// as mesmas palavras nos dois apps, antes e depois de apagar
+function deVezAntesHTML(tipo, id) {
+  const c = pessoaDeVezContas(tipo, id), marca = avisoMarcaSai(tipo, id, true);
+  return linhaDeVez('<b>Sai do aparelho, sem lixeira e sem Desfazer:</b> ' + esc(pessoaDeVezLista(c)) + '.')
+    + (c.visitas ? linhaDeVez('<b>Fica:</b> ' + esc(plural(c.visitas, 'visita', 'visitas')) + ' no histórico do imóvel, sem o nome da pessoa.') : '')
+    + (c.futuras ? linhaDeVez('<b>Cancela:</b> ' + esc(plural(c.futuras, 'visita que ainda não aconteceu', 'visitas que ainda não aconteceram')) + '.') : '')
+    + (c.comissoes ? linhaDeVez('<b>Fica:</b> a comissão da venda, com o mesmo valor e sem o contrato.') : '')
+    + (marca ? `<p style="margin:0 0 var(--s3)" data-marca-sai><span class="pill warn">não contatar</span> ${esc(marca)}</p>` : '')
+    + (c.marcada ? linhaDeVez('Os compromissos em que ela estava marcada ficam, sem ela.') : '');
+}
+function deVezDepoisHTML(c) {
+  return linhaDeVez('Saiu do aparelho: ' + esc(pessoaDeVezLista(c)) + '.')
+    + (c.visitas ? linhaDeVez(esc(plural(c.visitas, 'visita ficou', 'visitas ficaram')) + ' no histórico do imóvel, sem o nome.') : '')
+    + (c.futuras ? linhaDeVez(esc(plural(c.futuras, 'visita que ainda não tinha acontecido foi cancelada', 'visitas que ainda não tinham acontecido foram canceladas')) + '.') : '');
+}
+// O que está na lixeira e fala da pessoa sai junto. A visita que estava no pacote dela volta para o
+// imóvel, sem o nome; a que está dentro de um imóvel apagado perde o nome lá mesmo.
+function lixeiraSemPessoa(tipo, id, visitas, docs) {
+  const col = COLUNA_PESSOA[tipo], outras = [], volta = [], marcadas = [];
+  // a nota da visita pode ter ficado no banco, com a visita já dentro do pacote do imóvel
+  if (tipo === 'lead') {
+    guardadosNaLixeira('visita').forEach(v => { if (v.lead_id === id) visitas.add(v.id); });
+    visitas.forEach(v => db.run('DELETE FROM nota WHERE visita_id=?', [v]));
+  }
+  q('SELECT id, tabela, dados FROM lixeira').forEach(l => {
+    let p; try { p = JSON.parse(l.dados); } catch (e) { return; }
+    const r = p.row || {};
+    const dela = (l.tabela === tipo && r.id === id) || r[col] === id || (r.pessoa_tipo === tipo && r.pessoa_id === id)
+      || (r.visita_id != null && visitas.has(r.visita_id));
+    if (!dela) { outras.push([l, p]); return; }
+    if (l.tabela === 'lead' && tipo === 'lead') (p.filhos || []).forEach(([t, rows]) => {
+      if (t === 'visita') rows.forEach(x => volta.push(visitaSemPessoa(x)));
+      if (t === 'documento') rows.forEach(x => docs.add(x.id));
+      if (t === 'agenda_pessoa') rows.forEach(x => { if (!(x.pessoa_tipo === tipo && x.pessoa_id === id)) marcadas.push(x); });
+    });
+    db.run('DELETE FROM lixeira WHERE id=?', [l.id]);
+  });
+  volta.forEach(v => {
+    visitas.add(v.id);
+    if (!q('SELECT id FROM imovel WHERE id=?', [v.imovel_id]).length) return;
+    inserirLinha('visita', v);
+    marcadas.filter(x => x.item_tipo === 'visita' && x.item_id === v.id).forEach(x => inserirLinha('agenda_pessoa', x));
+  });
+  const DELA = ['nota', 'interacao', 'qualificacao_resposta', 'sequencia_contato', 'documento', 'proposta', 'pos_venda_evento'];
+  outras.forEach(([l, p]) => {
+    const antes = JSON.stringify(p); p.filhos = p.filhos || [];
+    if (l.tabela === 'imovel') {
+      const suas = volta.filter(v => v.imovel_id === p.row.id && !q('SELECT id FROM visita WHERE id=?', [v.id]).length);
+      if (suas.length) { const f = p.filhos.find(x => x[0] === 'visita'); if (f) f[1].push(...suas); else p.filhos.push(['visita', suas]); }
+    }
+    p.filhos.forEach(([t, rows]) => { if (t === 'documento') rows.forEach(x => { if (x[col] === id) docs.add(x.id); }); });
+    p.filhos.forEach(f => {
+      const t = f[0];
+      f[1] = f[1].filter(x => !(DELA.includes(t) && x[col] === id) && !(t === 'nota' && x.visita_id != null && visitas.has(x.visita_id))
+        && !(t === 'clausula' && docs.has(x.documento_id)) && !(t === 'agenda_pessoa' && x.pessoa_tipo === tipo && x.pessoa_id === id));
+      f[1].forEach(x => {
+        if (t === 'visita' && tipo === 'lead' && x.lead_id === id) visitaSemPessoa(x);
+        if (t === 'comissao' && docs.has(x.documento_id)) x.documento_id = null;
+      });
+    });
+    const depois = JSON.stringify(p);
+    if (depois !== antes) db.run('UPDATE lixeira SET dados=? WHERE id=?', [depois, l.id]);
+  });
+}
+// Tira do banco, tudo ou nada: se algo falhar, desfaz e o erro sobe para a tela dizer.
+function apagarPessoaDeVezBanco(tipo, id) {
+  const tab = TABELA_PESSOA[tipo], col = COLUNA_PESSOA[tipo];
+  // tabelas que só o portal usa: o banco do campo as tem vazias, um .sqlite antigo pode não ter
+  const tenta = (sql, par) => { try { db.run(sql, par); } catch (e) { /* tabela ausente: nada a apagar */ } };
+  try {
+    db.run('BEGIN');
+    const lead = tipo === 'lead', visitas = new Set(lead ? q('SELECT id FROM visita WHERE lead_id=?', [id]).map(v => v.id) : []);
+    const docs = new Set(); if (lead) try { q('SELECT id FROM documento WHERE lead_id=?', [id]).forEach(d => docs.add(d.id)); } catch (e) { /* sem a tabela */ }
+    if (lead) {
+      db.run('DELETE FROM nota WHERE visita_id IN (SELECT id FROM visita WHERE lead_id=?)', [id]);
+      db.run("UPDATE visita SET status='cancelada', fim=?, desfecho='Cancelada' WHERE lead_id=? AND " + VISITA_FUTURA, [agoraISO(), id, todayISO(0)]);
+      db.run('UPDATE visita SET lead_id=NULL, proximo_passo=NULL WHERE lead_id=?', [id]);
+      db.run('DELETE FROM sequencia_contato WHERE lead_id=?', [id]);
+    }
+    db.run(`DELETE FROM interacao WHERE ${col}=?`, [id]);
+    db.run(`DELETE FROM nota WHERE ${col}=?`, [id]);
+    if (tipo !== 'captacao') {
+      db.run(`UPDATE checklist_item SET documento_id=NULL WHERE documento_id IN (SELECT id FROM documento_carteira WHERE ${col}=?)`, [id]);
+      db.run(`DELETE FROM documento_carteira WHERE ${col}=?`, [id]);
+    }
+    if (tipo !== 'cliente') db.run(`DELETE FROM qualificacao_resposta WHERE ${col}=?`, [id]);
+    db.run('DELETE FROM agenda_pessoa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]);
+    db.run('DELETE FROM tarefa WHERE pessoa_tipo=? AND pessoa_id=?', [tipo, id]);
+    db.run(`DELETE FROM ${tab} WHERE id=?`, [id]);
+    lixeiraSemPessoa(tipo, id, visitas, docs);
+    // a comissão é do corretor: fica com o valor da venda e deixa de apontar para o contrato que saiu
+    docs.forEach(d => {
+      tenta("UPDATE comissao SET valor_venda=(SELECT p.valor FROM proposta p WHERE p.documento_id=? AND p.status='aceita' AND p.valor>0 ORDER BY p.id DESC LIMIT 1) WHERE documento_id=? AND valor_venda IS NULL", [d, d]);
+      tenta('UPDATE comissao SET documento_id=NULL WHERE documento_id=?', [d]);
+      tenta('DELETE FROM clausula WHERE documento_id=?', [d]);
+    });
+    if (lead) ['proposta', 'documento', 'pos_venda_evento'].forEach(t => tenta(`DELETE FROM ${t} WHERE lead_id=?`, [id]));
+    db.run('COMMIT');
+  } catch (e) {
+    try { db.run('ROLLBACK'); } catch (_) { /* ok */ }
+    throw e;
+  }
+  // linha apagada continua legível nas páginas livres do arquivo do banco, que é o que vai
+  // para as cópias; o VACUUM reescreve o arquivo sem elas
+  try { db.run('VACUUM'); } catch (e) { /* segue: a linha saiu, só o arquivo não encolheu */ }
+  // rascunho de formulário aberto a partir da ficha dela (campo: tipo-id no fim; portal: também tipo:id)
+  try {
+    Object.keys(localStorage).filter(k => k.startsWith('rascunho:v1:') && (k.endsWith('-' + tipo + '-' + id) || k.endsWith(':' + tipo + '-' + id) || k.endsWith(':' + tipo + ':' + id)))
+      .forEach(k => localStorage.removeItem(k));
+  } catch (e) { /* sem storage */ }
+}
+// Como abordar esta pessoa: anotação do corretor, só para ele. Não entra em mensagem, anúncio,
+// proposta nem relatório; sai junto com a ficha quando ela é apagada.
+const AJUDA_ABORDAGEM = 'Ex.: prefere WhatsApp depois das 18h; não gosta de ligação';
+function abordagemDe(tipo, id) { return String((q(`SELECT abordagem a FROM ${TABELA_PESSOA[tipo]} WHERE id=?`, [id])[0] || {}).a || '').trim(); }
+function gravarAbordagem(tipo, id, texto) { if (TABELA_PESSOA[tipo]) run(`UPDATE ${TABELA_PESSOA[tipo]} SET abordagem=? WHERE id=?`, [String(texto || '').trim() || null, id]); }
 function registrarInteracao(p, tipo, resultado, texto, extra) {
   extra = extra || {};
   let imovelId = extra.imovel_id || null;
@@ -7253,20 +7707,46 @@ function reabrirLead(id, estagio) {
 // por regra fixa, sem modelo. Cada pergunta diz de onde veio ("por"), e cada etapa tem
 // no máximo duas: perguntas abertas, o mínimo possível (gravação de 19/09).
 const SPIN_ETAPAS = [['S', 'Situação'], ['P', 'Problema'], ['I', 'Implicação'], ['N', 'Necessidade']];
+// As perguntas que dependem só do imóvel (tipo e fatos), na ordem S, P, I. O roteiro SPIN usa até duas
+// por etapa; o Roteiro da visita, no campo, mostra todas (2026-12-19). Uma lista só para os dois.
+function perguntasDoTipo(im) {
+  const tipo = String(im.tipo || '').toLowerCase(), l = [], por = (e, t, motivo) => l.push({ e, t, por: motivo });
+  if (/casa|apart|cobertura/.test(tipo) || !tipo) {
+    if (im.quartos >= 3) por('P', 'O espaço de hoje dá conta de todo mundo em casa?', plural(im.quartos, 'quarto', 'quartos') + ' neste imóvel');
+    if (/casa/.test(tipo) && im.area_total && im.area_util && im.area_total > im.area_util * 1.3)
+      por('P', 'Vocês sentem falta de área externa, de quintal?', 'Terreno de ' + Math.round(im.area_total) + ' m²');
+    if (im.vagas >= 2) por('P', 'Onde vocês guardam os carros hoje?', plural(im.vagas, 'vaga', 'vagas'));
+    if (im.posicao_sol) por('P', 'O lugar onde vocês estão pega sol? Tem umidade?', 'Sol: ' + im.posicao_sol);
+    if (im.bairro) por('P', 'Quanto tempo vocês perdem por dia no deslocamento?', 'Localização: ' + im.bairro);
+    por('I', 'Como isso afeta a rotina da família no dia a dia?', 'Imóvel residencial');
+  } else if (/galp/.test(tipo)) {
+    por('S', 'Como está a operação hoje: onde fica o estoque e quanto do espaço vocês usam?', 'Galpão');
+    por('P', 'O espaço atual limita o crescimento da operação?', 'Galpão' + (im.area_util ? ' de ' + Math.round(im.area_util) + ' m²' : ''));
+    por('P', 'O acesso de caminhão e o frete de onde vocês estão funcionam bem?', im.bairro ? 'Localização: ' + im.bairro : 'Galpão');
+    por('I', 'Quanto essa limitação custa por mês na operação?', 'Galpão');
+  } else if (/comerc|sala|loja/.test(tipo)) {
+    por('S', 'Como é o espaço onde você atende hoje?', 'Imóvel comercial');
+    por('P', 'O espaço de hoje atrapalha o atendimento ou o crescimento?', im.area_util ? Math.round(im.area_util) + ' m²' : 'Imóvel comercial');
+    if (im.bairro) por('P', 'Seus clientes chegam fácil até você hoje?', 'Localização: ' + im.bairro);
+    por('I', 'Quantos clientes ou quanto faturamento isso custa por mês?', 'Imóvel comercial');
+  } else if (/terreno/.test(tipo)) {
+    por('S', 'O que você pensa em construir, e pra quando?', 'Terreno');
+    por('P', 'O que tem impedido de começar a construir?', 'Terreno');
+  }
+  return l;
+}
 function roteiroSPIN(imovelId, leadId) {
   const im = q('SELECT * FROM imovel WHERE id=?', [imovelId])[0]; if (!im) return null;
   const resp = leadId ? respostasDe('lead', leadId) : {};
   const sinais = new Set(leadId ? q('SELECT sinais FROM interacao WHERE lead_id=?', [leadId]).flatMap(r => lerSinais(r.sinais)) : []);
   const tipo = String(im.tipo || '').toLowerCase();
   const residencial = /casa|apart|cobertura/.test(tipo) || !tipo;
-  const negocio = /comerc|sala|loja|galp/.test(tipo);
   const etapas = { S: [], P: [], I: [], N: [] };
   const por = (e, t, motivo) => { if (etapas[e].length < 2 && !etapas[e].some(x => x.t === t)) etapas[e].push({ t, por: motivo }); };
+  const doTipo = e => perguntasDoTipo(im).filter(x => x.e === e).forEach(x => por(e, x.t, x.por));
 
   // S — o que ainda não se sabe, aberto; na ordem do peso da pergunta-chave
-  if (/galp/.test(tipo)) por('S', 'Como está a operação hoje: onde fica o estoque e quanto do espaço vocês usam?', 'Galpão');
-  else if (negocio) por('S', 'Como é o espaço onde você atende hoje?', 'Imóvel comercial');
-  else if (/terreno/.test(tipo)) por('S', 'O que você pensa em construir, e pra quando?', 'Terreno');
+  doTipo('S');
   const abertas = { moradia_atual: 'Como é onde vocês moram hoje?', decisor: 'Quem mais participa dessa decisão?',
     prazo: 'O que fez vocês começarem a procurar agora?', pagamento: 'Como vocês estão pensando em pagar?', ja_visitou: 'O que vocês já viram até aqui, e o que não serviu?' };
   (leadId ? perguntasFaltando('lead', leadId) : PERGUNTAS.lead).forEach(pg => {
@@ -7276,20 +7756,7 @@ function roteiroSPIN(imovelId, leadId) {
 
   // P — a dor que este imóvel resolve, a partir dos fatos dele
   if (resp.moradia_atual === 'aluguel') por('P', 'O aluguel pesa no orçamento de vocês?', 'Mora de aluguel');
-  if (residencial) {
-    if (im.quartos >= 3) por('P', 'O espaço de hoje dá conta de todo mundo em casa?', plural(im.quartos, 'quarto', 'quartos') + ' neste imóvel');
-    if (/casa/.test(tipo) && im.area_total && im.area_util && im.area_total > im.area_util * 1.3)
-      por('P', 'Vocês sentem falta de área externa, de quintal?', 'Terreno de ' + Math.round(im.area_total) + ' m²');
-    if (im.vagas >= 2) por('P', 'Onde vocês guardam os carros hoje?', plural(im.vagas, 'vaga', 'vagas'));
-    if (im.posicao_sol) por('P', 'O lugar onde vocês estão pega sol? Tem umidade?', 'Sol: ' + im.posicao_sol);
-    if (im.bairro) por('P', 'Quanto tempo vocês perdem por dia no deslocamento?', 'Localização: ' + im.bairro);
-  } else if (/galp/.test(tipo)) {
-    por('P', 'O espaço atual limita o crescimento da operação?', 'Galpão' + (im.area_util ? ' de ' + Math.round(im.area_util) + ' m²' : ''));
-    por('P', 'O acesso de caminhão e o frete de onde vocês estão funcionam bem?', im.bairro ? 'Localização: ' + im.bairro : 'Galpão');
-  } else if (negocio) {
-    por('P', 'O espaço de hoje atrapalha o atendimento ou o crescimento?', im.area_util ? Math.round(im.area_util) + ' m²' : 'Imóvel comercial');
-    if (im.bairro) por('P', 'Seus clientes chegam fácil até você hoje?', 'Localização: ' + im.bairro);
-  } else if (/terreno/.test(tipo)) por('P', 'O que tem impedido de começar a construir?', 'Terreno');
+  doTipo('P');
 
   // I — o custo de deixar como está; puxa do que o lead já respondeu ou sinalizou
   if (resp.moradia_atual === 'aluguel') por('I', 'Somando os últimos anos, quanto do aluguel virou patrimônio de vocês?', 'Mora de aluguel');
@@ -7297,9 +7764,7 @@ function roteiroSPIN(imovelId, leadId) {
   if (resp.moradia_atual === 'proprio_vende' || sinais.has('precisa_vender_antes'))
     por('I', 'Se o seu imóvel demorar a vender, como fica o plano?', 'Precisa vender o dele antes');
   if (['conjuge', 'familia'].includes(resp.decisor)) por('I', 'E pra quem decide com você, o que pesa mais se ficarem como estão?', 'Decide com outra pessoa');
-  if (residencial) por('I', 'Como isso afeta a rotina da família no dia a dia?', 'Imóvel residencial');
-  else if (/galp/.test(tipo)) por('I', 'Quanto essa limitação custa por mês na operação?', 'Galpão');
-  else if (negocio) por('I', 'Quantos clientes ou quanto faturamento isso custa por mês?', 'Imóvel comercial');
+  doTipo('I');
 
   // N — a solução nas palavras do cliente: o que muda com ESTE imóvel
   const fatos = [im.quartos ? plural(im.quartos, 'quarto', 'quartos') : '', im.vagas ? plural(im.vagas, 'vaga', 'vagas') : '',
@@ -7316,6 +7781,65 @@ function roteiroSPIN(imovelId, leadId) {
 function roteiroSPINTexto(r) {
   return 'Roteiro SPIN · ' + nomeImovel(r.imovel) + '\n' + r.etapas.map(e => e.k + ' · ' + e.t + '\n' + e.perguntas.map(p => '- ' + p.t).join('\n')).join('\n');
 }
+// Origem dos leads (2026-12-19): qual canal traz o lead que anda. Só lê o que já está guardado.
+// Critério provisório, à espera do dono: "avançou" é ter visita que aconteceu, proposta ou venda,
+// mesmo que depois tenha sido descartado. Etapa "visita" sozinha não conta: é visita marcada.
+// Abaixo de ORIGEM_MINIMO leads no canal não se aponta melhor nenhum: seria sorteio.
+const VISITA_NAO_ACONTECEU = ['Cancelada', 'Não compareceu'];
+function visitaNaoAconteceu(v) { return VISITA_NAO_ACONTECEU.includes(v.desfecho) || ['cancelada', 'nao_compareceu'].includes(v.status); }
+const CANAIS_LEAD = [['campo', 'Encontrei em campo'], ['indicacao', 'Indicação'], ['whatsapp', 'WhatsApp'], ['site', 'Site']];
+const ORIGEM_MINIMO = 5;
+// o campo grava "Indicação", o portal gravava "indicação": é o mesmo canal
+function canalDoLead(txt) {
+  const t = String(txt || '').trim(), k = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!k) return { k: '', rotulo: 'Sem origem' };
+  const c = CANAIS_LEAD.find(x => x[0] === k) || (k === 'encontrei em campo' ? CANAIS_LEAD[0] : null);
+  return c ? { k: c[0], rotulo: c[1] } : { k, rotulo: t };
+}
+// "Não sei" vem primeiro de propósito: canal que ninguém escolheu não pode virar dado
+function opcoesCanalHTML(atual) {
+  const a = canalDoLead(atual), fora = a.k && !CANAIS_LEAD.some(c => c[0] === a.k);
+  return [['', 'Não sei'], ...CANAIS_LEAD, ...(fora ? [[a.k, a.rotulo]] : [])].map(([k, t]) =>
+    `<option value="${k ? esc(t) : ''}"${k === a.k ? ' selected' : ''}>${esc(t)}</option>`).join('');
+}
+function origemDosLeads(dias) {
+  dias = dias || 90;
+  const ini = todayISO(-(dias - 1)), semana = todayISO(-6), hoje = todayISO(0);
+  const andou = new Set(q('SELECT lead_id, status, desfecho FROM visita WHERE lead_id IS NOT NULL AND fim IS NOT NULL')
+    .filter(v => !visitaNaoAconteceu(v)).map(v => v.lead_id));
+  q('SELECT DISTINCT lead_id FROM proposta WHERE lead_id IS NOT NULL').forEach(p => andou.add(p.lead_id));
+  const longe = e => e === 'proposta' || e === 'fechado';
+  const grupos = {};
+  q('SELECT id, nome, canal_origem, estagio, estagio_antes_descarte, criado_em FROM lead ORDER BY criado_em DESC, id DESC').forEach(l => {
+    const dia = localDateOf(l.criado_em); if (!l.criado_em || dia < ini || dia > hoje) return;
+    const c = canalDoLead(l.canal_origem);
+    const g = grupos[c.k] = grupos[c.k] || { k: c.k, rotulo: c.rotulo, total: 0, avancaram: 0, semana: 0, leads: [] };
+    const avancou = andou.has(l.id) || longe(l.estagio) || (l.estagio === 'descartado' && longe(l.estagio_antes_descarte));
+    g.total++; if (avancou) g.avancaram++; if (dia >= semana) g.semana++;
+    g.leads.push({ id: l.id, nome: l.nome, canal: l.canal_origem, avancou });
+  });
+  const taxa = g => g.avancaram / g.total, cheio = g => g.total >= ORIGEM_MINIMO;
+  // quem tem leads bastantes vem antes, pela taxa; os outros, pela quantidade; sem origem, no fim
+  const linhas = Object.values(grupos).sort((a, b) => (!a.k - !b.k) || (cheio(b) - cheio(a))
+    || (cheio(a) ? taxa(b) - taxa(a) : 0) || b.total - a.total || a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+  const comp = linhas.filter(g => g.k && cheio(g));
+  const melhor = comp.length > 1 && taxa(comp[0]) > taxa(comp[1]) ? comp[0] : null;
+  const soma = c => linhas.reduce((s, g) => s + g[c], 0);
+  return { dias, linhas, melhor, comparaveis: comp.length, total: soma('total'), semana: soma('semana') };
+}
+function fraseOrigem(r) {
+  if (!r.total) return 'Nenhum lead chegou neste período.';
+  if (r.melhor) return `${r.melhor.rotulo} é o canal que mais rende: ${r.melhor.avancaram} de ${r.melhor.total} avançaram.`;
+  if (r.comparaveis > 1) return 'Os canais estão empatados: nenhum rende mais que os outros.';
+  return `Ainda não dá para apontar o melhor canal: são precisos dois canais com pelo menos ${ORIGEM_MINIMO} leads cada.`;
+}
+// Como a visita terminou, e o que isso muda no lead: estágio e follow-up. Vale nos dois apps.
+const DESFECHOS = [
+  { k: 'Quer fazer proposta',   estagio: 'proposta', dias: 1, canal: 'WhatsApp', desc: 'Enviar condições e minuta' },
+  { k: 'Gostou, vai pensar',    estagio: 'visita',   dias: 2, canal: 'WhatsApp', desc: 'Retomar depois da visita' },
+  { k: 'Volta com outra pessoa', estagio: 'visita',  dias: 3, canal: 'Ligação',  desc: 'Agendar segunda visita' },
+  { k: 'Não serviu',            estagio: 'contato',  dias: 7, canal: 'WhatsApp', desc: 'Mandar outras opções' }
+];
 // nucleo-pessoas:fim
 // nucleo-anuncio:inicio
 // gerado por sync-nucleo.py a partir de nucleo-ohubimob.js (seção anuncio) — NÃO editar aqui
@@ -7337,6 +7861,39 @@ function tipoDeAnuncio(tipo) {
   const t = String(tipo || '').toLowerCase();
   return /terreno|lote/.test(t) ? 'terreno' : /galp|comerc|sala|loja|escrit/.test(t) ? 'negocio' : 'residencial';
 }
+// Incorporação: o número do registro e o cartório constam obrigatoriamente dos anúncios, propostas e
+// contratos, salvo anúncio "classificado" (Lei 4.591/1964, art. 32, § 3º). Loteamento é outra lei: o
+// corretor não pode anunciar sem o número do registro (Lei 6.530/1978, art. 20, V), e lote de loteamento
+// não registrado não se vende nem se promete vender (Lei 6.766/1979, art. 37). Conferido em 2026-12-19.
+const FASES_OBRA = [['', 'Pronto ou usado'], ['lancamento', 'Lançamento'], ['planta', 'Na planta ou em construção']];
+const AJUDA_INCORPORACAO = 'Incorporação: o número do registro e o cartório precisam constar em anúncio, proposta e contrato (Lei 4.591/1964, art. 32, § 3º). Loteamento: sem o número do registro o corretor não pode anunciar (Lei 6.530/1978, art. 20, V).';
+function temCartorio(t) { return /of[ií]cio|cart[óo]rio|registro de im[óo]veis|\bC?RI\b/i.test(t); }
+function registroIncorporacao(im) {
+  const n = String((im && im.incorporacao) || '').trim(), c = String((im && im.incorporacao_cartorio) || '').trim();
+  return n && c && !n.includes(c) ? n + ', ' + c : n;
+}
+function linhaIncorporacao(im) { const r = registroIncorporacao(im); return r ? 'Registro da incorporação ou do loteamento: ' + r : ''; }
+// Sai no fim do texto, a menos que o texto já traga o número e o cartório.
+function textoAnuncio(im) {
+  const t = String((im && im.descricao) || '').trim(), l = linhaIncorporacao(im);
+  const ja = l && [im.incorporacao, im.incorporacao_cartorio].every(x => t.includes(String(x || '').trim()));
+  return !l || ja ? t : [t, l].filter(Boolean).join('\n\n');
+}
+// Só cobra de imóvel marcado como lançamento ou na planta. Avisa, nunca bloqueia.
+function faltaIncorporacao(im) {
+  if (!im || !im.fase_obra) return '';
+  const n = String(im.incorporacao || '').trim();
+  if (tipoDeAnuncio(im.tipo) === 'terreno') return n ? '' : 'o número do registro do loteamento';
+  const cart = String(im.incorporacao_cartorio || '').trim() || temCartorio(n);
+  return n && cart ? '' : !n && !cart ? 'o número do registro da incorporação e o cartório' : !n ? 'o número do registro da incorporação' : 'o cartório do registro da incorporação';
+}
+function avisoIncorporacao(im) {
+  const f = faltaIncorporacao(im); if (!f) return '';
+  return 'Falta ' + f + '. ' + (tipoDeAnuncio(im.tipo) === 'terreno' ? 'Sem ele o corretor não pode anunciar lote (Lei 6.530/1978, art. 20, V).'
+    : 'Em lançamento ou na planta, o número e o cartório precisam constar em anúncio, proposta e contrato (Lei 4.591/1964, art. 32, § 3º).');
+}
+// rabo do aviso final de quem gera anúncio ou proposta
+function rabichoIncorporacao(im) { const f = faltaIncorporacao(im); return f ? ' Atenção: falta ' + f + '.' : ''; }
 function linkValido(u) { return /^https?:\/\/\S+\.\S+/i.test(String(u || '').trim()); }
 function qualidadeAnuncio(imovelId) {
   const im = q('SELECT * FROM imovel WHERE id=?', [imovelId])[0]; if (!im) return null;
@@ -7605,6 +8162,175 @@ function avisoInteresse(r) {
   return 'Salvo.' + (r.preenchidos.length ? ' Preenchi ' + listaE(r.preenchidos) + '.' : '')
     + (r.mantidos.length ? ' Mantive o que estava escrito: ' + listaE(r.mantidos) + '.' : '');
 }
+// =============================================================================
+// P1 — MATCHING LEAD x IMÓVEL  (funcionalidade nova, rodada 32)
+// Determinístico de propósito, na mesma régua do resto do projeto: nada de IA.
+// Três critérios com peso, e a tela mostra QUAIS bateram — pontuação sem
+// justificativa é caixa-preta, e o corretor precisa saber o que dizer ao cliente.
+//   preço de 40% abaixo a 15% acima do orçamento 40
+//   bairro de interesse igual ao do imóvel  30
+//   tipo de imóvel igual ................. 30
+// 100 = bateu tudo. Abaixo de 40 não aparece: um critério só não é compatibilidade.
+// 2026-12-17: quartos, metragem e vagas entram com peso 10 cada, só quando o lead disse o que quer
+// (em "O que procura", lido pelo núcleo) e o imóvel tem o dado. Com eles, a nota é a parte dos
+// pontos possíveis que bateu; sem eles, a conta é a de sempre, e nenhuma lista muda.
+// =============================================================================
+const MATCH_PESOS = { orcamento: 40, bairro: 30, tipo: 30 };
+const MATCH_PESO_MEDIDA = 10;
+const medidasLidas = new Map();   // o mesmo texto é comparado com cada imóvel: lê uma vez só
+function medidasProcuradas(texto) {
+  const t = String(texto || '').trim(); if (!t) return {};
+  if (!medidasLidas.has(t)) medidasLidas.set(t, lerBuscaImovel(t));
+  return medidasLidas.get(t);
+}
+const areaDoImovel = im => im.area_util != null && im.area_util !== '' ? im.area_util : im.area_total;
+function normaliza(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+}
+function pontuarMatch(lead, imovel) {
+  const criterios = [];
+  // rodada 53: "R$ 1.000.000" e "até 1,2 mi" eram lidos como 1 e 12; a leitura agora é a do núcleo
+  const orc = valorOrcamento(lead.orcamento);
+  if (orc && imovel.valor) {
+    // de 40% abaixo a 15% acima (decisão do dono, 2026-12-17): o orçamento é um teto, e quem
+    // diz "até 1 milhão" pode comprar por 700 mil. A folga pra cima é porque preço se negocia.
+    const hit = imovel.valor <= orc * 1.15 && imovel.valor >= orc * 0.6;
+    criterios.push({ k: 'orçamento', hit, peso: MATCH_PESOS.orcamento });
+  }
+  if (lead.bairro_interesse && imovel.bairro) {
+    criterios.push({ k: 'bairro', hit: normaliza(lead.bairro_interesse) === normaliza(imovel.bairro), peso: MATCH_PESOS.bairro });
+  }
+  if (lead.tipo_interesse && imovel.tipo) {
+    criterios.push({ k: 'tipo', hit: normaliza(lead.tipo_interesse) === normaliza(imovel.tipo), peso: MATCH_PESOS.tipo });
+  }
+  const f = medidasProcuradas(lead.busca_interesse);
+  const medida = (k, tem, min, max) => {
+    if ((min == null && max == null) || tem == null || tem === '') return 0;
+    criterios.push({ k, hit: (min == null || +tem >= min) && (max == null || +tem <= max), peso: MATCH_PESO_MEDIDA });
+    return MATCH_PESO_MEDIDA;
+  };
+  const total = 100 + medida('quartos', imovel.quartos, f.quartosMin) + medida('metragem', areaDoImovel(imovel), f.areaMin, f.areaMax) + medida('vagas', imovel.vagas, f.vagasMin);
+  const score = Math.round(criterios.reduce((sm, c) => sm + (c.hit ? c.peso : 0), 0) * 100 / total);
+  return { score, criterios };
+}
+function matchLeadParaImoveis(leadId) {
+  const l = q('SELECT * FROM lead WHERE id=?', [leadId])[0];
+  if (!l) return [];
+  return q(`SELECT * FROM imovel WHERE status!='vendido'`)
+    .map(im => Object.assign({ imovel: im }, pontuarMatch(l, im)))
+    .sort((a, b) => b.score - a.score);
+}
+// Rodada 36 (P1b): pra um imóvel, listar leads ordenados só pelo encaixe (score) empatava
+// lead quente com lead frio de igual orçamento/bairro/tipo — a faixa de qualificação (rodada
+// 35) entra como critério de desempate, com peso menor que o encaixe em si (0,3 contra 1).
+function matchImovelParaLeads(imovelId) {
+  const im = q('SELECT * FROM imovel WHERE id=?', [imovelId])[0];
+  if (!im) return [];
+  return q(`SELECT * FROM lead WHERE estagio NOT IN ('fechado','descartado')`)
+    .map(l => { const m = Object.assign({ lead: l }, pontuarMatch(l, im)); m.qualPontos = (qualificar('lead', l.id) || {}).pontos || 0; return m; })
+    .sort((a, b) => (b.score + b.qualPontos * 0.3) - (a.score + a.qualPontos * 0.3));
+}
+function medidasDoImovel(im) {
+  const a = areaDoImovel(im);
+  return [im.quartos ? im.quartos + (+im.quartos === 1 ? ' quarto' : ' quartos') : '', a ? a + ' m²' : '', im.vagas ? im.vagas + (+im.vagas === 1 ? ' vaga' : ' vagas') : ''].filter(Boolean).join(' · ');
+}
+function classeScore(s) { return s >= 70 ? 'alto' : s >= 40 ? 'medio' : ''; }
+// ---------- do filtro ao link de cada portal (2026-12-19) ----------
+// Terceiro passo do Buscar ("vibe → filtro → link"): o mesmo filtro abre a busca do próprio
+// portal, numa aba nova, com o clique do corretor. É um link, não coleta: o app não lê a página.
+// Só entra no link o formato de endereço visto no índice público de busca em 2026-12-19
+// (plano-busca-agregada-portais.md §11); o que não tem formato conferido aparece em "marque lá".
+// Net Imóveis fica de fora: pede, pelo nome, que ferramenta da Anthropic não entre (§6).
+// Em quartos, o link pede o número exato; o filtro do app é "a partir de".
+// O QuintoAndar é a exceção: lá o mesmo número abre como "ou mais" (visto em 2026-12-19).
+// Em minúscula de propósito: o make-demo.py usa o nome com maiúscula como sinal de que a carteira vazou.
+const PORTAIS_LUGARES = ['lago sul', 'lago norte', 'asa sul', 'asa norte', 'sudoeste', 'noroeste', 'águas claras']
+  .map(l => [normBusca(l).trim(), l.split(' ').map(p => p[0].toUpperCase() + p.slice(1)).join(' ')]);
+const PORTAIS_BUSCA = [
+  { nome: 'DF Imóveis', url: (t, l, n) => 'https://www.dfimoveis.com.br/venda/df/' + (l === 'aguas-claras' ? l : 'brasilia' + (l ? '/' + l : '')) + '/' + ({ Casa: 'casa', Apartamento: 'apartamento' }[t] || 'imoveis') + (n ? '/' + n + (n === 1 ? '-quarto' : '-quartos') : ''),
+    quartos: n => n >= 1 && n <= 4, precoMax: v => '?valorfinal=' + v },
+  { nome: 'Wimoveis', url: (t, l, n) => 'https://www.wimoveis.com.br/venda/' + ({ Casa: 'casas', Apartamento: 'apartamentos' }[t] || 'imoveis') + '/df/' + (l === 'aguas-claras' ? l : 'brasilia' + (l ? '/' + l : '')) + (n ? '/' + n + '-quartos' : ''),
+    quartos: n => n >= 2 && n <= 4 },
+  { nome: 'Zap Imóveis', url: (t, l, n) => 'https://www.zapimoveis.com.br/venda/' + ({ Casa: 'casas', Apartamento: 'apartamentos' }[t] || 'imoveis') + '/df+brasilia' + (l ? '++' + l : '') + '/' + (n ? n + '-quartos/' : ''),
+    quartos: n => n >= 2 && n <= 4 },
+  { nome: 'QuintoAndar', url: (t, l, n) => 'https://www.quintoandar.com.br/comprar/imovel/' + (l ? l + '-' : '') + 'brasilia-df-brasil' + ({ Casa: '/casa', Apartamento: '/apartamento' }[t] || '') + (n ? '/' + n + '-quartos' : ''),
+    quartos: (n, t) => n >= 1 && n <= 4 && (t === 'Casa' || t === 'Apartamento'), ouMais: true }
+];
+function linksPortais(f) {
+  if (!f || !(f.tipo || f.quartosMin || f.precoMin || f.precoMax || f.bairros.length)) return [];
+  const limpo = s => normBusca(s).trim(), ehDF = s => ['brasilia', 'distrito federal', 'df'].includes(limpo(s));
+  const achados = [], outros = [];
+  f.bairros.forEach(b => { const l = PORTAIS_LUGARES.find(x => x[0] === limpo(b)); if (l) achados.push(l); else if (!ehDF(b)) outros.push(b); });
+  // bairro que não existe no estoque cai em "não usei", mas o portal conhece
+  const sobra = ' ' + f.sobra.join(' ') + ' ';
+  PORTAIS_LUGARES.forEach(l => { if (sobra.includes(' ' + l[0] + ' ') && !achados.includes(l)) achados.push(l); });
+  // lugar de outro estado: os links são todos do DF, então nenhum serve
+  if (outros.some(b => q("SELECT 1 FROM imovel WHERE (bairro=? OR cidade=?) AND COALESCE(uf,'')!='' AND UPPER(uf)!='DF'", [b, b]).length)) return [];
+  const lugar = achados[0], slug = lugar ? lugar[0].replace(/ /g, '-') : '', simples = f.tipo === 'Casa' || f.tipo === 'Apartamento';
+  return PORTAIS_BUSCA.map(p => {
+    const n = f.quartosMin, comQ = !!n && p.quartos(n, f.tipo), comP = !!f.precoMax && !!p.precoMax;
+    const leva = [simples ? f.tipo : '', lugar ? lugar[1] : 'Brasília', comQ ? plural(n, 'quarto', 'quartos') + (p.ouMais ? ' ou mais' : '') : '', comP ? 'até ' + fmtBRL(f.precoMax) : ''].filter(Boolean);
+    const resto = Object.assign({}, f, { tipo: simples ? null : f.tipo, quartosMin: comQ ? null : n, precoMax: comP ? null : f.precoMax, perto: null,
+      bairros: achados.slice(1).map(x => x[1]).concat(outros) });
+    return { nome: p.nome, url: p.url(f.tipo, slug, comQ ? n : 0) + (comP ? p.precoMax(Math.round(f.precoMax)) : ''), leva, falta: rotulosBusca(resto) };
+  });
+}
+// ---------- rota do dia ----------
+// A ordem planejada mora em config ("rota:AAAA-MM-DD" = ["visita:3","compromisso:5"]): o corretor
+// monta no computador e vê no celular, pelo mesmo banco. Só guarda a ordem; não muda horário.
+// Parada, nos dois apps: { _k: 'visita' | 'compromisso', id, hora, lat, lng, ... }.
+//
+// Vizinho mais próximo: da origem, vai sempre ao ponto mais perto ainda não visitado. Não é a rota
+// ótima, e não precisa ser: com 3 a 6 paradas a diferença é pequena e o resultado é explicável.
+function ordenarPorProximidade(paradas, origem) {
+  const restantes = paradas.slice();
+  let atual = origem || restantes[0];
+  const ordem = [];
+  while (restantes.length) {
+    let melhor = 0, melhorD = Infinity;
+    restantes.forEach((p, i) => { const d = distanciaKm(atual, p); if (d < melhorD) { melhorD = d; melhor = i; } });
+    const escolhido = restantes.splice(melhor, 1)[0];
+    escolhido._km = (origem || ordem.length) ? melhorD : 0;
+    ordem.push(escolhido);
+    atual = escolhido;
+  }
+  return ordem;
+}
+function somaKm(lista) { return lista.reduce((s, p) => s + (p._km || 0), 0); }
+// distância entre paradas consecutivas na ordem em que já estão
+function marcarDistancias(lista, origem) {
+  let ant = origem;
+  lista.forEach(p => {
+    p._km = (ant && p.lat != null && p.lng != null && ant.lat != null) ? distanciaKm(ant, p) : null;
+    if (p.lat != null) ant = p;
+  });
+  return lista;
+}
+function chaveParada(p) { return p._k + ':' + p.id; }
+function rotaPlanejada(ymd) {
+  try { const l = JSON.parse((q('SELECT valor FROM config WHERE chave=?', ['rota:' + ymd])[0] || {}).valor || 'null'); return Array.isArray(l) && l.length ? l : null; } catch (e) { return null; }
+}
+function gravarRotaPlanejada(ymd, paradas) {
+  if (paradas && paradas.length) run('INSERT OR REPLACE INTO config (chave, valor) VALUES (?,?)', ['rota:' + ymd, JSON.stringify(paradas.map(chaveParada))]);
+  else run('DELETE FROM config WHERE chave=?', ['rota:' + ymd]);
+  run("DELETE FROM config WHERE chave LIKE 'rota:%' AND chave < ?", ['rota:' + todayISO(-7)]);
+}
+// As paradas chegam na ordem do relógio. A que foi marcada depois do planejamento entra logo após a
+// última parada que não passa do horário dela; a que saiu da agenda some da rota.
+function aplicarRota(paradas, chaves) {
+  const ordem = (chaves || []).map(c => paradas.find(p => chaveParada(p) === c)).filter(Boolean);
+  paradas.filter(p => !ordem.includes(p)).forEach(p => {
+    let pos = 0; ordem.forEach((o, i) => { if ((o.hora || '') <= (p.hora || '')) pos = i + 1; });
+    ordem.splice(pos, 0, p);
+  });
+  return ordem;
+}
+// Quem ficou depois de uma parada com hora maior: seguir essa ordem pede remarcar com o cliente.
+function rotaContraRelogio(lista) {
+  let maior = null; const fora = [];
+  lista.filter(p => p.hora).forEach(p => { if (maior && p.hora < maior.hora) fora.push({ parada: p, depoisDe: maior }); else maior = p; });
+  return fora;
+}
 // nucleo-busca:fim
 function blocoFaltaSaberHTML(tipo, id, titulo) {
   const r = qualificar(tipo, id); if (!r) return '';
@@ -7617,8 +8343,10 @@ function blocoFaltaSaberHTML(tipo, id, titulo) {
 }
 // Roteiro SPIN por imóvel (rodada 49): as perguntas vêm de roteiroSPIN (núcleo); aqui só a
 // tela. "Até onde chegou" grava lead.spin_estagio, a mesma coluna que o portal já mostrava.
-function blocoSpinHTML(leadId, imovelId, volta, aberto) {
+// Na visita, `fora` são as perguntas que o Roteiro, logo acima, já mostra: aqui não se repetem.
+function blocoSpinHTML(leadId, imovelId, volta, aberto, fora) {
   const r = roteiroSPIN(imovelId, leadId); if (!r) return '';
+  if (fora) r.etapas = r.etapas.map(e => ({ ...e, perguntas: e.perguntas.filter(p => !fora.includes(p.t)) })).filter(e => e.perguntas.length);
   const atual = leadId ? ((q('SELECT spin_estagio FROM lead WHERE id=?', [leadId])[0] || {}).spin_estagio || '') : '';
   const corpo = `<div class="card">
       ${r.etapas.map(e => `<div style="margin-bottom:var(--s3)">
@@ -7691,6 +8419,29 @@ function blocoInteresseHTML(id) {
       ${pistas.length ? `<div class="eyebrow" style="color:var(--text-3);margin-top:var(--s3)">Nas notas</div>
         ${pistas.map(p => `<button class="link" style="display:block;text-align:left;margin-top:4px" data-t="${esc(p.texto)}" onclick="usarPistaInteresse(${id}, this.dataset.t)">“${esc(p.trecho)}” → ${esc(p.rotulos.join(' · '))}</button>`).join('')}` : ''}
     </div>`;
+}
+// ---------- compatíveis (matching do núcleo: pontuarMatch, o mesmo do portal) ----------
+// Até três, com o que bate e o que não bate. Amostra de mercado não entra: não é imóvel nosso.
+function linhaCompativelHTML(link, sub, m) {
+  const bate = m.criterios.filter(x => x.hit).map(x => x.k), nao = m.criterios.filter(x => !x.hit).map(x => x.k);
+  return `<div class="card"><div class="between"><span>${link}</span><span class="pill ${m.score >= 70 ? 'ok' : 'warn'}">${m.score} de 100</span></div>
+    ${sub ? `<p class="muted" style="margin:var(--s1) 0 0">${esc(sub)}</p>` : ''}
+    <p style="margin:var(--s1) 0 0;font-size:var(--t-sm)">Bate: ${esc(listaE(bate))}${nao.length ? `<span class="muted"> · não bate: ${esc(listaE(nao))}</span>` : ''}</p></div>`;
+}
+function compativeisHTML(titulo, ms, linha) {
+  if (!ms.length) return '';
+  return `<h3 class="blk-title">${titulo}</h3>${ms.slice(0, 3).map(linha).join('')}
+    ${ms.length > 3 ? `<p class="muted">E mais ${ms.length - 3}, com nota igual ou menor.</p>` : ''}`;
+}
+function compativeisDoImovelHTML(im) {
+  if (im.status === 'vendido' || ehAmostraMercado(im)) return '';
+  return compativeisHTML('Leads compatíveis', matchImovelParaLeads(im.id).filter(m => m.score >= 40 && m.lead.imovel_id !== im.id),
+    m => linhaCompativelHTML(objLink('lead', m.lead.id, m.lead.nome), [STAGE_LABELS[m.lead.estagio] || m.lead.estagio, m.lead.busca_interesse].filter(Boolean).join(' · '), m));
+}
+function compativeisDoLeadHTML(l) {
+  if (l.estagio === 'fechado') return '';
+  return compativeisHTML('Imóveis compatíveis', matchLeadParaImoveis(l.id).filter(m => m.score >= 40 && m.imovel.id !== l.imovel_id && !ehAmostraMercado(m.imovel)),
+    m => linhaCompativelHTML(objLink('imovel', m.imovel.id, nomeImovel(m.imovel)), [fmtBRL(m.imovel.valor), m.imovel.bairro, medidasDoImovel(m.imovel)].filter(Boolean).join(' · '), m));
 }
 function previaInteresse(el) {
   const f = lerBuscaImovel(el.value), rot = rotulosBusca(f);
@@ -7896,20 +8647,33 @@ function extrairTelefone(t) {
   const m = String(t || '').match(/(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[\s.-]?\d{4}/);
   return m ? m[0].trim() : '';
 }
+// A ficha de parceria chega como arquivo (.json ou .txt) ou, em alguns celulares, com o conteúdo
+// já no texto, depois do título.
+function fichaNoTexto(t) {
+  if (!String(t).includes(FICHA_FORMATO)) return null;
+  try { return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e) { return null; }
+}
 Object.assign(ACOES_ATALHO, { compartilhado: () => { receberCompartilhado(); } });
 async function receberCompartilhado() {
   if (!('caches' in window)) return;
   let cache; try { cache = await caches.open('ohubimob-compartilhado'); } catch (e) { return; }
   const ler = async k => cache.match('/__compartilhado/' + k);
-  const rt = await ler('texto'), texto = rt ? (await rt.text()).trim() : '';
+  const rt = await ler('texto'); let texto = rt ? (await rt.text()).trim() : '';
   const rq = await ler('qtd'), qtd = rq ? (parseInt(await rq.text(), 10) || 0) : 0;
   const fotos = [];
+  let ficha = fichaNoTexto(texto), ilegivel = false;
   for (let i = 0; i < Math.min(qtd, 5); i++) {
-    const r = await ler('arquivo-' + i);
-    if (r) { try { fotos.push(await reduzirImagem(await r.blob())); } catch (e) { /* não era imagem */ } }
+    const r = await ler('arquivo-' + i); if (!r) continue;
+    const b = await r.blob();
+    if (!/^(text|application)\//.test(b.type)) { try { fotos.push(await reduzirImagem(b)); } catch (e) { ilegivel = true; } continue; }
+    const t = b.size <= 30 * 1024 * 1024 ? (await b.text()).trim() : '', f = fichaNoTexto(t);
+    if (f) ficha = ficha || f;
+    else if (t && t.length <= 20000 && b.type.startsWith('text/')) texto = [texto, t].filter(Boolean).join('\n');
+    else ilegivel = true;
   }
   await Promise.all((await cache.keys()).map(k => cache.delete(k)));
-  if (!texto && !fotos.length) return showToastErr('Nada chegou do compartilhamento.');
+  if (ficha) return previaImportarFicha(ficha);
+  if (!texto && !fotos.length) return showToastErr(ilegivel ? 'Não consegui ler este arquivo. O app recebe foto, texto e ficha de parceria.' : 'Nada chegou do compartilhamento.');
   const tel = extrairTelefone(texto);
   window.__recebido = { texto, fotos, tel };
   openSheet(`
@@ -8026,10 +8790,13 @@ function blocoAnuncioHTML(im) {
       ${r.autorizado ? '' : `<p class="muted" style="margin:var(--s3) 0 0">Sem autorização de venda registrada: não anuncie ainda (Lei 6.530/1978, art. 20).</p>`}
       ${linhaCampo('Texto', texto ? `<span style="white-space:pre-wrap">${esc(texto.length > 180 ? texto.slice(0, 180) + '…' : texto)}</span>` : 'sem texto')}
       ${linhaCampo('Vídeo', link(im.video_url, 'abrir o vídeo'))}
+      ${im.fase_obra ? linhaCampo('Fase da obra', esc((FASES_OBRA.find(f => f[0] === im.fase_obra) || ['', im.fase_obra])[1])) : ''}
+      ${im.incorporacao ? linhaCampo('Registro da incorporação ou do loteamento', esc(registroIncorporacao(im))) : ''}
+      ${avisoIncorporacao(im) ? `<p data-falta-incorp style="margin:var(--s3) 0 0"><span class="pill warn">atenção</span> ${esc(avisoIncorporacao(im))}</p>` : ''}
       ${linhaCampo('Tour 360°', link(im.tour_url, 'abrir o tour'))}
       <div class="btn-row" style="margin-top:var(--s3)">
         <button class="btn btn--grow" onclick="editarAnuncio(${im.id})">${ico('editar')}${texto || im.video_url || im.tour_url ? 'Editar anúncio' : 'Escrever anúncio'}</button>
-        ${texto ? `<button class="btn btn--grow" onclick="copiarAnuncio(${im.id})">${ico('copiar')}Copiar texto</button>` : ''}
+        ${textoAnuncio(im) ? `<button class="btn btn--grow" onclick="copiarAnuncio(${im.id})">${ico('copiar')}Copiar texto</button>` : ''}
       </div>
     </div>`;
 }
@@ -8053,6 +8820,10 @@ function editarAnuncio(id, foco) {
         <div class="muted" id="fa-conta" style="font-size:var(--t-sm);margin-top:4px">${String(im.descricao || '').trim().length} caracteres</div>`)}
       ${campo('fa-video', 'Link do vídeo', `<input id="fa-video" type="url" inputmode="url" autocomplete="off" placeholder="https://" value="${esc(im.video_url || '')}">`)}
       ${campo('fa-tour', 'Link do tour 360° ou 3D', `<input id="fa-tour" type="url" inputmode="url" autocomplete="off" placeholder="https://" value="${esc(im.tour_url || '')}">`)}
+      ${campo('fa-fase', 'Fase da obra', `<select id="fa-fase">${FASES_OBRA.map(([k, t]) => `<option value="${k}" ${k === (im.fase_obra || '') ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+      ${campo('fa-incorp', 'Nº do registro da incorporação ou do loteamento', inp('fa-incorp', 'Ex.: R-3 da matrícula 45.678', '', `value="${esc(im.incorporacao || '')}"`))}
+      ${campo('fa-cartorio', 'Cartório do registro', inp('fa-cartorio', 'Ex.: 2º Ofício de Registro de Imóveis', '', `value="${esc(im.incorporacao_cartorio || '')}"`))}
+      <p class="muted" style="margin:0 0 var(--s3);font-size:var(--t-sm)">${AJUDA_INCORPORACAO} Preenchidos, saem no texto copiado, no Compartilhar e na ficha em imagem.</p>
       <p class="muted" style="margin:0 0 var(--s3);font-size:var(--t-sm)">Sem caixa alta, com o que o cliente pergunta primeiro: área, quartos, vagas, sol, condomínio e o que há em volta.</p>
       <div class="btn-row sheet__acts">
         <button type="submit" class="btn btn--primary btn--grow">${ico('check')}Salvar</button>
@@ -8068,16 +8839,17 @@ function salvarAnuncio(id) {
   if (video && !linkValido(video)) return erroCampo('fa-video', 'Cole o link inteiro, começando com https://');
   if (tour && !linkValido(tour)) return erroCampo('fa-tour', 'Cole o link inteiro, começando com https://');
   const antes = (qualidadeAnuncio(id) || {}).pontos;
-  run('UPDATE imovel SET descricao=?, video_url=?, tour_url=? WHERE id=?', [texto || null, video || null, tour || null, id]);
+  run('UPDATE imovel SET descricao=?, video_url=?, tour_url=?, incorporacao=?, incorporacao_cartorio=?, fase_obra=? WHERE id=?',
+    [texto || null, video || null, tour || null, val('fa-incorp') || null, val('fa-cartorio') || null, val('fa-fase') || null, id]);
   limparRascunho(); vibrar(); renderVI();
   openDetail('imovel', id);
   const depois = (qualidadeAnuncio(id) || {}).pontos;
   showToast('Anúncio salvo' + (depois !== antes ? ': ' + antes + ' → ' + depois + ' pontos.' : '.'));
 }
 function copiarAnuncio(id) {
-  const im = q('SELECT descricao FROM imovel WHERE id=?', [id])[0]; if (!im || !im.descricao) return;
-  (navigator.clipboard ? navigator.clipboard.writeText(im.descricao) : Promise.reject()).then(
-    () => showToast('Texto do anúncio copiado.'), () => showToast('Não deu pra copiar neste navegador.'));
+  const im = q('SELECT * FROM imovel WHERE id=?', [id])[0]; if (!im || !textoAnuncio(im)) return;
+  (navigator.clipboard ? navigator.clipboard.writeText(textoAnuncio(im)) : Promise.reject()).then(
+    () => showToast('Texto do anúncio copiado.' + rabichoIncorporacao(im)), () => showToast('Não deu pra copiar neste navegador.'));
 }
 
 // ---------- fotos do imóvel (B3) ----------
@@ -8365,7 +9137,6 @@ function rotuloDiaDe(ymd, refHoje) {
 function rotuloDia(ymd) { return rotuloDiaDe(ymd); }
 
 // ---------- padrões por tipo ----------
-function duracaoPadrao(tipo) { return +cfg('agenda:duracao:' + tipo) || (TIPOS_AGENDA[tipo] || TIPOS_AGENDA.reuniao).dur; }
 function lembretesPadrao(tipo) {
   const c = cfg('agenda:lembretes:' + tipo);
   if (c) { try { const a = JSON.parse(c); if (Array.isArray(a)) return a; } catch (e) { /* padrão do tipo */ } }
@@ -8568,7 +9339,8 @@ function pickerPessoasHTML(pfx, lista, opts) {
     <button type="button" class="btn btn--sm btn--ghost" onclick="novaPessoaInline('${pfx}')">${ico('somar')}Pessoa nova</button>
     <div id="${pfx}-nova" class="card card--sunken" hidden>
       <input data-nova-nome placeholder="Nome" autocomplete="off" autocapitalize="words" aria-label="Nome da pessoa nova" style="margin-bottom:var(--s2)">
-      <input data-nova-tel placeholder="Telefone (opcional)" type="tel" inputmode="tel" autocomplete="off" aria-label="Telefone da pessoa nova" style="margin-bottom:var(--s2)">
+      <input data-nova-tel placeholder="Telefone (opcional)" type="tel" inputmode="tel" autocomplete="off" aria-label="Telefone da pessoa nova" style="margin-bottom:var(--s2)" id="${pfx}-nova-tel" oninput="avisarRepetido(this)">
+      <div class="muted" id="${pfx}-nova-tel-rep" aria-live="polite"></div>
       <button type="button" class="btn btn--sm btn--block" onclick="criarPessoaInline('${pfx}')">${ico('check')}Criar e marcar</button>
     </div></div>`;
 }
@@ -8647,8 +9419,8 @@ function filtrarAg(itens) {
 }
 function followUpsDe(ymd) {
   const hoje = todayISO(0);
-  return q(`SELECT sc.id, sc.descricao, sc.canal, sc.vence_em, l.id as lead_id, l.nome FROM sequencia_contato sc JOIN lead l ON l.id=sc.lead_id
-     WHERE sc.status='agendado' AND ${ymd === hoje ? '(sc.vence_em IS NULL OR sc.vence_em<=?)' : 'sc.vence_em=?'} ORDER BY sc.vence_em`, [ymd]);
+  return q(`SELECT sc.id, sc.descricao, sc.canal, sc.vence_em, l.id as lead_id, l.nome, l.telefone FROM sequencia_contato sc JOIN lead l ON l.id=sc.lead_id
+     WHERE sc.status='agendado' AND ${ymd === hoje ? '(sc.vence_em IS NULL OR sc.vence_em<=?)' : 'sc.vence_em=?'} ORDER BY sc.vence_em`, [ymd]).filter((r, i, l) => !naoContatar(r.telefone, 'lead:' + r.lead_id, l.nc || (l.nc = marcadosNaoContatar())));
 }
 function cartaoItemAgenda(it, opts) {
   opts = opts || {};
@@ -9134,13 +9906,15 @@ function confirmarRemarcarComp(id) {
   const tel = (it.pessoas.find(p => p.telefone) || {});
   const primeiro = tel.nome ? ' ' + tel.nome.split(' ')[0] : '';
   const msg = `Oi${primeiro}! Aqui é ${nomeCorretor()}. Podemos passar ${TIPOS_AGENDA[it.tipo].aviso || 'nosso compromisso'} pra ${novo ? quandoItem(novo).toLowerCase() : data}?`;
-  showToast('Remarcado: ' + (novo ? quandoItem(novo) : data), tel.telefone && TIPOS_AGENDA[it.tipo].aviso
+  showToast('Remarcado: ' + (novo ? quandoItem(novo) : data), tel.telefone && TIPOS_AGENDA[it.tipo].aviso && !naoContatar(tel.telefone, tel.tipo + ':' + tel.id)
     ? { label: 'Avisar', fn: () => abrirWhats(tel.telefone, msg, tel.tipo + ':' + tel.id) }
     : { label: 'Desfazer', fn: () => { run(`UPDATE compromisso SET data=?, hora=?, status=? WHERE id=?`, [antes.data, antes.hora, antes.status, id]); atualizarAgenda(); redesenharCompromisso(id); } });
 }
 function avisarPessoasComp(id) {
   const it = itemAgenda('compromisso', id); if (!it) return;
-  const comTel = it.pessoas.filter(p => p.telefone), tp = TIPOS_AGENDA[it.tipo];
+  const nc = marcadosNaoContatar(), todos = it.pessoas.filter(p => p.telefone), tp = TIPOS_AGENDA[it.tipo];
+  const comTel = todos.filter(p => !naoContatar(p.telefone, p.tipo + ':' + p.id, nc));
+  if (todos.length && !comTel.length) return contatoTravado(todos[0].telefone, todos[0].tipo + ':' + todos[0].id);
   const msg = p => `Oi ${p.nome.split(' ')[0]}! Aqui é ${nomeCorretor()}. Confirmando ${tp.aviso || 'nosso compromisso'} ${rotuloDia(it.data).toLowerCase()}${it.diaInteiro ? '' : ' às ' + it.hora}${it.local ? ' — ' + it.local : ''}. Tudo certo?`;
   if (!comTel.length) return showToastErr('Ninguém marcado aqui tem telefone.');
   if (comTel.length === 1) return escolherMensagem({ contexto: 'compromisso', vars: varsItem(it, comTel[0]), tel: comTel[0].telefone, pessoa: comTel[0].tipo + ':' + comTel[0].id });
@@ -9148,6 +9922,7 @@ function avisarPessoasComp(id) {
   openSheet(`<h2 class="sheet__title" id="sheet-title">Avisar quem?</h2>
     ${comTel.map((p, i) => `<button class="card card--tap row" onclick="avisarUmaPessoa(${i})"><span class="row__ico">${ico('conversa')}</span>
       <span class="row__main"><span class="row__t">${esc(p.nome)}</span><span class="row__s">${esc(p.papel || p.telefone)}</span></span>${ico('chevron', 'row__chev')}</button>`).join('')}
+    ${todos.length > comTel.length ? `<p class="muted">Fora da lista, por "não contatar": ${esc(listaE(todos.filter(p => !comTel.includes(p)).map(p => p.nome)))}.</p>` : ''}
     <button class="btn btn--block sheet__close" onclick="closeSheet()">Fechar</button>`, { foco: false, chave: 'avisar-comp:' + id });
 }
 function avisarUmaPessoa(i) { const a = window.__avisarComp; if (!a || !a.pessoas[i]) return; const p = a.pessoas[i]; escolherMensagem({ contexto: 'compromisso', vars: varsItem(a.it, p), tel: p.telefone, pessoa: p.tipo + ':' + p.id }); }
@@ -9490,7 +10265,7 @@ function proximosDaPessoaHTML(tipo, id) {
     ${!itens.length && !tarefas.length ? `<p class="muted" style="margin:var(--s2) 0">Nada marcado.</p>` : ''}
     <div class="btn-row" style="margin-top:var(--s2)">
       <button class="btn btn--sm btn--grow" onclick="abrirFormTarefa({ pessoa: { tipo: '${tipo}', id: ${id} } })">${ico('check')}Tarefa</button>
-      ${tel ? `<button class="btn btn--sm btn--grow" onclick="livresParaPessoaSheet('${tipo}', ${id})">${ico('agenda')}Mandar horários livres</button>` : ''}
+      ${tel && !naoContatar(tel, tipo + ':' + id) ? `<button class="btn btn--sm btn--grow" onclick="livresParaPessoaSheet('${tipo}', ${id})">${ico('agenda')}Mandar horários livres</button>` : ''}
     </div>`;
 }
 function agendaDoImovelHTML(id) {
@@ -9826,12 +10601,6 @@ function enderecoCompleto(im) {
 
 // ---------- configurações da agenda ----------
 function velocidadeKmh() { return +cfg('agenda:velocidade') || VELOCIDADE_KMH; }
-function expediente() {
-  const dias = cfg('agenda:exp_dias') || 'seg-sab';
-  return { ini: minDe(cfg('agenda:exp_ini') || '08:00'), fim: minDe(cfg('agenda:exp_fim') || '19:00'), dias,
-    diasSemana: dias === 'seg-sex' ? [1, 2, 3, 4, 5] : dias === 'todos' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6] };
-}
-const DIAS_EXPEDIENTE = [['seg-sex', 'seg a sex'], ['seg-sab', 'seg a sáb'], ['todos', 'todo dia']];
 function somarMeses(ymd, n) {
   const d = dataLocal(ymd), dia = d.getDate();
   const alvo = new Date(d.getFullYear(), d.getMonth() + n, 1);
@@ -10180,7 +10949,7 @@ function mostrarLivres(pfx, mais) {
   if (mais && window.__livres && window.__livres[pfx] && window.__livres[pfx].length) o.desde = somarDias(window.__livres[pfx][window.__livres[pfx].length - 1].data, 1);
   const lista = horariosLivres(o);
   window.__livres = Object.assign(window.__livres || {}, { [pfx]: lista });
-  const exp = expediente(), tels = telefonesDoForm(pfx);
+  const exp = expediente(), comFone = telefonesDoForm(pfx), tels = comFone.filter(p => !naoContatar(p.telefone, p.tipo + ':' + p.id));
   box.innerHTML = lista.length ? `<div class="card card--sunken" style="margin-top:var(--s2)">
       <p class="muted" style="margin:0 0 var(--s2)">Livres pra ${fmtAntecedencia(o.dur)}, no expediente (${hhmm(exp.ini)}–${hhmm(exp.fim)}, ${DIAS_EXPEDIENTE.find(x => x[0] === exp.dias)[1]}), com tempo de deslocamento. Toque pra usar:</p>
       <div class="chip-row chip-row--wrap">${lista.map(h => `<button type="button" class="chip" onclick="usarLivre('${pfx}', '${h.data}', '${h.hora}')">${esc(diaCurto(h.data))} · ${horaFalada(h.hora)}</button>`).join('')}</div>
@@ -10188,7 +10957,7 @@ function mostrarLivres(pfx, mais) {
         ${tels.length ? `<button type="button" class="btn btn--sm btn--ok btn--grow" onclick="mandarLivres('${pfx}')">${ico('conversa')}Mandar opções pra ${esc(tels[0].nome.split(' ')[0])}</button>` : ''}
         <button type="button" class="btn btn--sm btn--grow" onclick="mostrarLivres('${pfx}', true)">Outros dias</button>
       </div>
-      ${tels.length ? '' : '<p class="muted" style="margin:var(--s2) 0 0">Marque uma pessoa com telefone pra mandar as opções no WhatsApp.</p>'}
+      ${tels.length ? '' : comFone.length ? '<p class="muted" style="margin:var(--s2) 0 0">Quem está marcado aqui está como "não contatar".</p>' : '<p class="muted" style="margin:var(--s2) 0 0">Marque uma pessoa com telefone pra mandar as opções no WhatsApp.</p>'}
     </div>`
     : `<p class="muted" style="margin:var(--s2) 0">Nada livre nos próximos dias dentro do expediente. Dá pra mudar o expediente em Mais › Agenda e avisos.</p>`;
 }
@@ -10205,7 +10974,7 @@ function usarLivre(pfx, data, hora) {
   const box = document.getElementById(pfx + '-livres'); if (box) box.innerHTML = `<p class="muted" style="margin:var(--s2) 0">Marcado ${esc(diaCurto(data))} às ${horaFalada(hora)}.</p>`;
 }
 function mandarLivres(pfx) {
-  const lista = (window.__livres || {})[pfx] || [], p = telefonesDoForm(pfx)[0]; if (!lista.length || !p) return;
+  const lista = (window.__livres || {})[pfx] || [], p = telefonesDoForm(pfx).find(x => !naoContatar(x.telefone, x.tipo + ':' + x.id)); if (!lista.length || !p) return;
   const m = q(`SELECT texto FROM mensagem_pronta WHERE titulo='Horários livres' ORDER BY id LIMIT 1`)[0];
   const texto = preencherMensagem(m ? m.texto : 'Oi {nome}! Aqui é {corretor}. Tenho estes horários: {horarios}. Qual fica melhor pra você?',
     Object.assign(varsPessoa(p), { horarios: textoHorarios(lista) }));
@@ -10213,7 +10982,7 @@ function mandarLivres(pfx) {
 }
 // da ficha da pessoa: as opções e o WhatsApp numa folha própria
 function livresParaPessoaSheet(tipo, id) {
-  const p = q(`SELECT id, nome, telefone FROM ${TABELA_PESSOA[tipo]} WHERE id=?`, [id])[0]; if (!p) return;
+  const p = q(`SELECT id, nome, telefone FROM ${TABELA_PESSOA[tipo]} WHERE id=?`, [id])[0]; if (!p || contatoTravado(p.telefone, tipo + ':' + id)) return;
   const tipoItem = tipo === 'lead' ? 'visita' : 'reuniao';
   openSheet(`<h2 class="sheet__title" id="sheet-title">Horários livres</h2>
     <p class="muted" style="margin:0 0 var(--s3)">Pra mandar a ${esc(p.nome.split(' ')[0])} e marcar o que ela escolher.</p>
@@ -10267,7 +11036,7 @@ function cartaoAmanhaHTML() {
   const h = horaResumo(); if (!h) return '';
   const agora = new Date(); if (agora.getHours() * 60 + agora.getMinutes() < minDe(h)) return '';
   const r = resumoAmanha(); if (!r.itens.length && !r.tarefas.length) return '';
-  const pendentes = r.itens.filter(it => it.pessoas.some(p => p.telefone) && !confirmacaoMandada(it)).length;
+  const pendentes = r.itens.filter(it => aQuemConfirmar(it) && !confirmacaoMandada(it)).length;
   return `<div class="card card--accent" style="margin-bottom:var(--s3)">
     <div class="eyebrow">Amanhã</div>
     <p style="margin:2px 0 var(--s2);font-weight:600">${esc(r.texto.charAt(0).toUpperCase() + r.texto.slice(1))}</p>
@@ -10276,14 +11045,15 @@ function cartaoAmanhaHTML() {
       <button class="btn btn--grow" onclick="agData=todayISO(1);setAgVisao('dia');go('ag')">${ico('agenda')}Ver amanhã</button>
     </div></div>`;
 }
+function aQuemConfirmar(it) { return it.pessoas.find(p => p.telefone && !naoContatar(p.telefone, p.tipo + ':' + p.id)); }
 function confirmacaoMandada(it) { try { return !!localStorage.getItem('confirmado:' + it.k + ':' + it.id + ':' + it.data); } catch (e) { return false; } }
 function confirmarAmanhaSheet() {
   const r = resumoAmanha();
-  const linhas = r.itens.filter(it => it.pessoas.some(p => p.telefone));
+  const linhas = r.itens.filter(aQuemConfirmar);
   openSheet(`<h2 class="sheet__title" id="sheet-title">Confirmar amanhã</h2>
     <p class="muted" style="margin:0 0 var(--s3)">Um toque abre o WhatsApp com a mensagem de confirmação já escrita.</p>
     ${linhas.length ? linhas.map(it => {
-      const p = it.pessoas.find(x => x.telefone), feito = confirmacaoMandada(it);
+      const p = aQuemConfirmar(it), feito = confirmacaoMandada(it);
       return `<div class="card">
         <div class="row__t"><span class="num">${it.diaInteiro ? 'dia inteiro' : esc(it.hora)}</span> · ${esc(it.titulo)}</div>
         <div class="row__s">${esc(it.pessoas.map(x => x.nome).join(', '))}</div>
@@ -10296,7 +11066,7 @@ function confirmarAmanhaSheet() {
 }
 function mandarConfirmacao(k, id) {
   const it = itemAgenda(k, id); if (!it) return;
-  const p = it.pessoas.find(x => x.telefone); if (!p) return;
+  const p = aQuemConfirmar(it); if (!p) return showToastErr('Ninguém aqui pode ser contatado.');
   const m = q(`SELECT texto FROM mensagem_pronta WHERE contexto=? ORDER BY ordem, id LIMIT 1`, [k === 'visita' ? 'visita' : 'compromisso'])[0];
   try { localStorage.setItem('confirmado:' + k + ':' + id + ':' + it.data, '1'); } catch (e) { /* ok */ }
   abrirWhats(p.telefone, preencherMensagem(m ? m.texto : 'Oi {nome}! Confirmando {compromisso} {dia} às {hora}. Tudo certo?', varsItem(it, p)), p.tipo + ':' + p.id);
@@ -10354,6 +11124,7 @@ function varsItem(it, p) {
     hora: it.diaInteiro ? '' : horaFalada(it.hora), local: it.bruto.local || (it.k === 'visita' ? '' : it.local), compromisso: (TIPOS_AGENDA[it.tipo] || {}).aviso || 'nosso compromisso' });
 }
 function escolherMensagem(ctx) {
+  if (contatoTravado(ctx.tel, ctx.pessoa)) return;
   window.__msgCtx = ctx;
   const lista = q(`SELECT * FROM mensagem_pronta WHERE contexto IN (?, 'geral') ORDER BY CASE contexto WHEN ? THEN 0 ELSE 1 END, ordem, id`, [ctx.contexto, ctx.contexto]);
   openSheet(`<h2 class="sheet__title" id="sheet-title">WhatsApp pra ${esc((ctx.vars.nome || 'o contato'))}</h2>
@@ -10373,7 +11144,7 @@ function mandarMensagem(id) {
 function mensagemPessoa(pessoaTxt, tel) {
   const p = parsePessoa(pessoaTxt);
   const telefone = tel || (p && (q(`SELECT telefone FROM ${TABELA_PESSOA[p.tipo]} WHERE id=?`, [p.id])[0] || {}).telefone);
-  if (!telefone) return showToastErr('Sem telefone cadastrado.');
+  if (!telefone && !naoContatar('', pessoaTxt)) return showToastErr('Sem telefone cadastrado.');
   escolherMensagem({ contexto: 'pessoa', vars: varsPessoa(p || { nome: '' }), tel: telefone, pessoa: pessoaTxt || '' });
 }
 function renderMensagens() {
@@ -10471,7 +11242,7 @@ function tipoPadraoSheet(tipo) {
 }
 function salvarTipoPadrao(tipo) {
   let lemb = []; try { lemb = JSON.parse(val('tp-lemb') || '[]'); } catch (e) { /* vazio */ }
-  setCfg('agenda:duracao:' + tipo, val('tp-dur')); setCfg('agenda:lembretes:' + tipo, JSON.stringify(lemb));
+  gravarDuracao(tipo, val('tp-dur')); setCfg('agenda:lembretes:' + tipo, JSON.stringify(lemb));
   closeSheet(); renderAgendaCfg(); verificarLembretes(); agendarSyncPush(500);
   showToast(TIPOS_AGENDA[tipo].t + ': ' + fmtAntecedencia(+val('tp-dur') || duracaoPadrao(tipo)) + ' · ' + textoLembretes(lemb) + '.');
   pedirAvisosUmaVez(lemb);
@@ -10495,7 +11266,7 @@ function expedienteSheet() {
 function salvarExpediente() {
   const ini = val('ex-ini'), fim = val('ex-fim');
   if (!ini || !fim || minDe(fim) <= minDe(ini)) return erroCampo('ex-fim', 'O fim precisa ser depois do começo.');
-  setCfg('agenda:exp_ini', ini); setCfg('agenda:exp_fim', fim); setCfg('agenda:exp_dias', val('ex-dias') || 'seg-sab');
+  gravarExpediente(ini, fim, val('ex-dias'));
   closeSheet(); renderAgendaCfg(); showToast('Expediente salvo.'); agendarSyncPush(500);
 }
 
@@ -11069,13 +11840,14 @@ async function desenharFichaImovel(im) {
     ctx.fillStyle = tinta; ctx.font = `600 36px "${fonte}", Arial, sans-serif`; ctx.fillText(String(f[1]).slice(0, 14), cx, cy + 40);
   });
   ctx.fillStyle = cinza; ctx.font = `400 28px "${fonte}", Arial, sans-serif`;
+  if (im.incorporacao) { ctx.font = `400 24px "${fonte}", Arial, sans-serif`; ctx.fillText(linhaIncorporacao(im), 56, H - 100, W - 112); ctx.font = `400 28px "${fonte}", Arial, sans-serif`; }
   ctx.fillText(assinatura(), 56, H - 56);
   return canvas.toDataURL('image/jpeg', 0.9);
 }
 async function fichaImagemImovel(id) {
   const im = q('SELECT * FROM imovel WHERE id=?', [id])[0]; if (!im) return;
   if (!im.autorizacao_em || !cfg('creci')) return avisoAnuncio(im, 'ficha');
-  showToast('Gerando a ficha…');
+  showToast('Gerando a ficha…' + rabichoIncorporacao(im));
   let dataUrl;
   try { dataUrl = await desenharFichaImovel(im); } catch (e) { return showToastErr('Não consegui gerar a imagem.'); }
   try {

@@ -94,7 +94,11 @@
         {
           "name": "arquivos",
           "accept": [
-            "image/*"
+            "image/*",
+            "application/json",
+            ".json",
+            "text/plain",
+            ".txt"
           ]
         }
       ]
