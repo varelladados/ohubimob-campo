@@ -18,7 +18,7 @@
 // pergunta a cada aba aberta se ela sabe se atualizar sozinha; quem não responder é
 // recarregado por fora (v6). Quem responder cuida do próprio reload — e só a página sabe
 // esperar a gravação pendente terminar e não atropelar um formulário sendo preenchido.
-const CACHE = 'ohubimob-campo-v55';  // v55: lugar que o cliente recusa sai da busca, mensagem compartilhada vira lead com o que ele procura (2026-12-27); v54: juntar duas fichas da mesma pessoa, o que já se ouviu de preço na ficha do imóvel (2026-12-26); v53: roteiro da visita por tipo de imóvel, como abordar na ficha (2026-12-19); v52: backup que avisa quando falta foto, visita futura cancelada ao apagar de vez, cartório e fase da obra com aviso (2026-12-19); v51: não contatar, aviso de telefone repetido, registro da incorporação no anúncio (2026-12-19); v50: o link do QuintoAndar diz "ou mais" nos quartos (2026-12-19); v49: a Rota abre na ordem planejada no portal (2026-12-19); v48: compatíveis nas fichas de lead e imóvel, links dos portais na busca (2026-12-19); v47: de onde vêm os melhores leads, em Pessoas; canal não escolhido fica sem origem (2026-12-19); v46: ficha de parceria chega pelo Compartilhar do Android; a página só conversa com os endereços que usa; trocar de tela depressa não sai do app; aviso na largura toda; alto contraste; apagar de vez pela lixeira; menu Criar em duas colunas (2026-12-19)
+const CACHE = 'ohubimob-campo-v57';  // v57: arquivo em PDF que vem do portal abre, baixa e compartilha como PDF, e entra no backup (2026-12-27); v56: as duas letras do app vêm com ele, sem chamar o Google (2026-12-27); v55: lugar que o cliente recusa sai da busca, mensagem compartilhada vira lead com o que ele procura (2026-12-27); v54: juntar duas fichas da mesma pessoa, o que já se ouviu de preço na ficha do imóvel (2026-12-26); v53: roteiro da visita por tipo de imóvel, como abordar na ficha (2026-12-19); v52: backup que avisa quando falta foto, visita futura cancelada ao apagar de vez, cartório e fase da obra com aviso (2026-12-19); v51: não contatar, aviso de telefone repetido, registro da incorporação no anúncio (2026-12-19); v50: o link do QuintoAndar diz "ou mais" nos quartos (2026-12-19); v49: a Rota abre na ordem planejada no portal (2026-12-19); v48: compatíveis nas fichas de lead e imóvel, links dos portais na busca (2026-12-19); v47: de onde vêm os melhores leads, em Pessoas; canal não escolhido fica sem origem (2026-12-19); v46: ficha de parceria chega pelo Compartilhar do Android; a página só conversa com os endereços que usa; trocar de tela depressa não sai do app; aviso na largura toda; alto contraste; apagar de vez pela lixeira; menu Criar em duas colunas (2026-12-19)
 // v45: aviso com o app fechado: o adiado diz qual é o compromisso, e o que já apareceu não se repete ao abrir o app (2026-12-19)
 // v44: nome da Captação sai da ficha de parceria, telas do campo cabem a 360 px (2026-12-17); Agenda: arrastar com conflito, "dia 31", Desfazer da série e aviso ao remarcar visita; versão do esquema gravada no banco e arquivo antigo do portal abre inteiro (2026-12-17), marcadores da build pública e distância numa função só (2026-12-16); v43: foto das Notas e da visita reduzida, erro de migração avisa (2026-12-16); v42: apagar de vez os dados de uma pessoa (2026-12-14); v41: lembrete de segunda dos relatórios (2026-12-12); v40: cópia cifrada na nuvem (2026-12-10); v39: backup automático numa pasta
 // v35: importar pede confirmação (e oferece exportar antes) quando o aparelho já tem dado do corretor (2026-11-26)
@@ -48,7 +48,9 @@ const ASSETS = [
   './favicon.png',
   './atalho-voz.png',
   './atalho-agora.png',
-  './atalho-lead.png'
+  './atalho-lead.png',
+  './fonte-atkinson.woff2',
+  './fonte-plex.woff2'
 ];
 
 self.addEventListener('install', event => {
@@ -125,11 +127,10 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Só intercepta same-origin e as fontes do Google. Nunca intercepta wa.me/tel:,
+  // Só intercepta same-origin. Nunca intercepta wa.me/tel:,
   // que precisam sair pro sistema operacional de verdade.
   const sameOrigin = url.origin === self.location.origin;
-  const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
-  if (!sameOrigin && !isFont) return;
+  if (!sameOrigin) return;
 
   // Navegação com ?query (atalhos do ícone, links com ?acao=) casa com o app em cache
   // ignorando a query — senão o endereço não bate e o app abre a página offline do

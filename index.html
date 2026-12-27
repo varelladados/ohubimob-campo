@@ -4,7 +4,7 @@
      'unsafe-inline': o app é um arquivo só, com o código e os onclick dentro dele. 'unsafe-eval': o banco
      (WebAssembly) não abre sem isso em celular antigo, que não conhece 'wasm-unsafe-eval'.
      localhost: o serviço local de teste (push-servico/dev.mjs). Endereço novo no app entra aqui também. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob: https://viacep.com.br https://brasilapi.com.br https://nominatim.openstreetmap.org https://ohubimob-avisos.ohubimob-avisos.workers.dev http://localhost:* http://127.0.0.1:*; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob: https://viacep.com.br https://brasilapi.com.br https://nominatim.openstreetmap.org https://ohubimob-avisos.ohubimob-avisos.workers.dev http://localhost:* http://127.0.0.1:*; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <script>
   // Tamanho do texto (rodada 33, A2). Aplicado antes do primeiro desenho: depois, a tela
@@ -28,12 +28,13 @@
 <link rel="icon" href="favicon.png">
 <meta name="apple-mobile-web-app-title" content="OHubImob">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- Rodada 36: Atkinson Hyperlegible Next (visual Leve) e IBM Plex Sans (visual Perto).
-     O navegador só baixa o arquivo da família que a tela usa. crossorigin: sem ele a
-     resposta é opaca e o sw.js não cacheia as fontes — offline caía em fonte do sistema. -->
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" crossorigin="anonymous">
+<!-- As duas letras do app moram ao lado dele (v56): Atkinson Hyperlegible Next (visual Leve) e IBM Plex Sans
+     (visual Perto), licença SIL OFL em fontes-licenca.txt. O navegador só carrega a da tela em uso, e o sw.js
+     guarda as duas na instalação: a letra é a certa sem internet, e o app não chama o Google. -->
+<style>
+  @font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 400 800; font-style: normal; font-display: swap; src: url("fonte-atkinson.woff2") format("woff2"); }
+  @font-face { font-family: "IBM Plex Sans"; font-weight: 400 700; font-style: normal; font-display: swap; src: url("fonte-plex.woff2") format("woff2"); }
+</style>
 
 <style>
   /* ===========================================================================
@@ -2015,10 +2016,14 @@ async function idbClear() {
 // em 2026-10-04: o backup é um .zip com o banco e a pasta de mídia.
 const MIDIA_COLUNAS = [['imovel', 'imagem_base64'], ['imovel_foto', 'imagem_base64'], ['documento_carteira', 'imagem_base64'], ['nota', 'imagem_base64'], ['nota', 'audio_base64']];
 const midiaUrls = new Map();   // ref -> URL de objeto, pra desenhar na tela
+const midiaTipos = new Map();  // ref -> tipo do arquivo, pra saber o que é PDF sem abrir
 const midiaFila = new Map();   // ref -> Blob ainda não gravado no aparelho
+function mostrarMidia(ref, blob) { midiaUrls.set(ref, URL.createObjectURL(blob)); midiaTipos.set(ref, blob.type); }
 function ehRefMidia(v) { return typeof v === 'string' && v.indexOf('midia:') === 0; }
 // o que vai no src="": a referência vira URL de objeto; dado antigo (data:) passa como está
 function midiaSrc(v) { return !v ? '' : ehRefMidia(v) ? (midiaUrls.get(v) || '') : v; }
+// PDF que veio do portal (2026-12-27): guardado byte a byte, abre, baixa e compartilha como PDF
+function ehPdf(v) { return ehRefMidia(v) ? midiaTipos.get(v) === 'application/pdf' : /^data:application\/pdf[;,]/i.test(String(v || '').slice(0, 40)); }
 function dataUrlParaBlob(u) {
   const m = /^data:([^;,]*)((?:;[^;,]*)*),([\s\S]*)$/.exec(u); if (!m) return null;
   let bytes;
@@ -2040,7 +2045,7 @@ function guardarMidia(v) {
   if (typeof v !== 'string' || v.indexOf('data:') !== 0) return v;
   const blob = dataUrlParaBlob(v); if (!blob) return null;
   const ref = 'midia:' + novoIdMidia();
-  midiaUrls.set(ref, URL.createObjectURL(blob));
+  mostrarMidia(ref, blob);
   midiaFila.set(ref, blob);
   return ref;
 }
@@ -2081,10 +2086,10 @@ async function midiaSubstituirTudo(pares) {
 }
 function midiaEsquecerTudo() {
   midiaUrls.forEach(u => URL.revokeObjectURL(u));
-  midiaUrls.clear(); midiaFila.clear();
+  midiaUrls.clear(); midiaTipos.clear(); midiaFila.clear();
 }
 async function carregarMidia() {
-  (await midiaLerTudo()).forEach(([ref, b]) => { if (!midiaUrls.has(ref)) midiaUrls.set(ref, URL.createObjectURL(b)); });
+  (await midiaLerTudo()).forEach(([ref, b]) => { if (!midiaUrls.has(ref)) mostrarMidia(ref, b); });
 }
 // tudo que o banco ainda cita, inclusive o que está na lixeira (que pode ser restaurado)
 function refsEmUso() {
@@ -2109,7 +2114,7 @@ function tirarMidiaDoBanco() {
       if (Array.isArray(o)) return o.forEach(andar);
       if (!o || typeof o !== 'object') return;
       Object.keys(o).forEach(k => {
-        if (typeof o[k] === 'string' && /^data:(image|audio)\//.test(o[k])) { o[k] = mover(o[k]); mudou = true; movidas++; }
+        if (typeof o[k] === 'string' && /^data:(image\/|audio\/|application\/pdf[;,])/i.test(o[k])) { o[k] = mover(o[k]); mudou = true; movidas++; }
         else andar(o[k]);
       });
     };
@@ -2130,7 +2135,7 @@ async function limparMidiaSolta() {
   const soltas = chaves.filter(k => !usadas.has(k) && !midiaFila.has(k));
   if (!soltas.length) return 0;
   await midiaTx(st => soltas.forEach(k => st.delete(k)));
-  soltas.forEach(k => { const u = midiaUrls.get(k); if (u) URL.revokeObjectURL(u); midiaUrls.delete(k); });
+  soltas.forEach(k => { const u = midiaUrls.get(k); if (u) URL.revokeObjectURL(u); midiaUrls.delete(k); midiaTipos.delete(k); });
   return soltas.length;
 }
 
@@ -2138,7 +2143,7 @@ async function limparMidiaSolta() {
 // .zip sem compressão (foto e áudio já vêm comprimidos), escrito à mão: o app não carrega
 // biblioteca nenhuma. Dentro: ohubimob-campo.sqlite, manifesto.json e midia/<id>.<ext>.
 const MIDIA_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
-  'audio/webm': '.webm', 'audio/ogg': '.ogg', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/wav': '.wav' };
+  'audio/webm': '.webm', 'audio/ogg': '.ogg', 'audio/mp4': '.m4a', 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'application/pdf': '.pdf' };
 function extensaoMidia(tipo) { return MIDIA_EXT[String(tipo || '').split(';')[0].trim()] || '.bin'; }
 function tipoPorExtensao(nome) {
   const ext = (nome.match(/\.[^.\/]+$/) || [''])[0].toLowerCase();
@@ -4322,7 +4327,7 @@ async function importarBytes(bytes, midia, opts) {
         showToastErr('Não consegui gravar as fotos do backup no aparelho: ' + (e && (e.name || e.message) || e)); return;
       }
       midiaEsquecerTudo();
-      midia.forEach(([ref, b]) => midiaUrls.set(ref, URL.createObjectURL(b)));
+      midia.forEach(([ref, b]) => mostrarMidia(ref, b));
     }
     if (tirarMidiaDoBanco()) { try { db.run('VACUUM'); } catch (e) { /* só espaço */ } }  // .sqlite antigo traz a foto dentro do banco
     limparMarcasPorId();
@@ -4945,13 +4950,13 @@ const SHARE_APPS = [
   { k: 'bluetooth', n: 'Bluetooth', ic: 'compartilhar',  bg: '#0a84ff' },
   { k: 'mais',      n: 'Mais',      ic: 'mais',          bg: '#8a99ab' }
 ];
+function nomeDoArquivo(doc) { return (doc.nome || 'arquivo').replace(/[^\wÀ-ÿ-]+/g, '_') + (ehPdf(doc.imagem_base64) ? '.pdf' : '.jpg'); }
 async function openFileShareSheet(id) {
   const doc = q('SELECT * FROM documento_carteira WHERE id=?', [id])[0];
   if (!doc) return;
   if (doc.imagem_base64 && navigator.canShare && navigator.share) {
     try {
-      const safeName = (doc.nome || 'arquivo').replace(/[^\w\-]+/g, '_');
-      const file = await dataUrlToFile(midiaSrc(doc.imagem_base64), safeName + '.jpg');
+      const file = await dataUrlToFile(midiaSrc(doc.imagem_base64), nomeDoArquivo(doc));
       const shareData = { files: [file], title: doc.nome, text: doc.nome };
       if (navigator.canShare(shareData)) {
         await navigator.share(shareData);
@@ -5224,8 +5229,9 @@ function detailLeadHTML(id) {
     ${botaoApagar('lead', id, 'Apagar lead')}
     ${botaoApagarDeVez('lead', id)}`;
 }
+function origemDoArquivo(d) { return ehPdf(d.imagem_base64) ? 'PDF' : d.ocr_simulado && d.ocr_texto ? 'texto de exemplo' : 'digitalizado'; }
 function detailArquivoHTML(id) {
-  const d = q('SELECT * FROM documento_carteira WHERE id=?', [id])[0];
+  const d = q('SELECT * FROM documento_carteira WHERE id=?', [id])[0], pdf = !!d && ehPdf(d.imagem_base64);
   if (!d) return `<div class="empty">${ico('alerta')}<p>Arquivo não encontrado.</p></div>`;
   const clientes = q('SELECT id,nome FROM cliente ORDER BY nome');
   const imoveis = q('SELECT id,codigo,nome FROM imovel ORDER BY nome');
@@ -5233,9 +5239,12 @@ function detailArquivoHTML(id) {
   const optHTML = (rows, selectedId, labelFn) => '<option value="">(nenhum)</option>' +
     rows.map(r => `<option value="${r.id}" ${r.id === selectedId ? 'selected' : ''}>${esc(labelFn(r))}</option>`).join('');
   return cabecalhoDetalhe('Arquivo · ' + (d.categoria === 'pessoal' ? 'pessoal' : 'desta negociação'), d.nome) +
-    (d.imagem_base64 ? `<img class="shot" src="${midiaSrc(d.imagem_base64)}" alt="">` : '') + `
+    (d.imagem_base64 && !pdf ? `<img class="shot" src="${midiaSrc(d.imagem_base64)}" alt="">` : '') + `
     <div class="card">
-      <div class="row__meta">${d.ocr_simulado && d.ocr_texto ? 'texto de exemplo' : 'digitalizado'} · ${fmtRelDate(d.criado_em)}</div>
+      ${pdf ? `<div class="btn-row" style="margin-bottom:var(--s3)">
+        <a class="btn btn--primary btn--grow" href="${midiaSrc(d.imagem_base64)}" target="_blank" rel="noopener">${ico('arquivo')}Abrir o PDF</a>
+        <a class="btn btn--grow" href="${midiaSrc(d.imagem_base64)}" download="${esc(nomeDoArquivo(d))}">Baixar</a></div>` : ''}
+      <div class="row__meta">${origemDoArquivo(d)} · ${fmtRelDate(d.criado_em)}</div>
       ${d.ocr_texto ? `<p class="muted" style="margin:var(--s2) 0 0">${esc(d.ocr_texto)}</p>` : ''}
       <button class="btn btn--ok btn--block" style="margin-top:var(--s3)" onclick="openFileShareSheet(${d.id})">${ico('compartilhar')}Compartilhar</button>
     </div>
@@ -5972,10 +5981,10 @@ function notaCardSelecaoHTML(n) {
 function docCardHTML(d) {
   return `<div class="card">
     <div class="row">
-      <span class="row__ico">${d.imagem_base64 ? `<img src="${midiaSrc(d.imagem_base64)}" alt="">` : ico('arquivo')}</span>
+      <span class="row__ico">${d.imagem_base64 && !ehPdf(d.imagem_base64) ? `<img src="${midiaSrc(d.imagem_base64)}" alt="">` : ico('arquivo')}</span>
       <span class="row__main">
         <span class="row__t">${objLink('arquivo', d.id, d.nome)}</span>
-        <span class="row__s">${d.ocr_simulado && d.ocr_texto ? 'texto de exemplo' : 'digitalizado'} · ${fmtRelDate(d.criado_em)}</span>
+        <span class="row__s">${origemDoArquivo(d)} · ${fmtRelDate(d.criado_em)}</span>
       </span>
       <button class="btn btn--sm btn--icon" onclick="openFileShareSheet(${d.id})" aria-label="Compartilhar">${ico('compartilhar')}</button>
     </div>
@@ -7900,7 +7909,7 @@ function roteiroSPINTexto(r) {
   return 'Roteiro SPIN · ' + nomeImovel(r.imovel) + '\n' + r.etapas.map(e => e.k + ' · ' + e.t + '\n' + e.perguntas.map(p => '- ' + p.t).join('\n')).join('\n');
 }
 // Origem dos leads (2026-12-19): qual canal traz o lead que anda. Só lê o que já está guardado.
-// Critério provisório, à espera do dono: "avançou" é ter visita que aconteceu, proposta ou venda,
+// Critério (opção recomendada, aplicada em 2026-12-27): "avançou" é ter visita que aconteceu, proposta ou venda,
 // mesmo que depois tenha sido descartado. Etapa "visita" sozinha não conta: é visita marcada.
 // Abaixo de ORIGEM_MINIMO leads no canal não se aponta melhor nenhum: seria sorteio.
 const VISITA_NAO_ACONTECEU = ['Cancelada', 'Não compareceu'];
