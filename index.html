@@ -2911,17 +2911,21 @@ function erroCampo(id, msg) {
   const i = document.getElementById(id); if (i) i.focus();
 }
 const FORMS = {
-  'lead-venda': () => { const imoveis = q(`SELECT id,codigo,nome FROM imovel WHERE status!='vendido' ORDER BY prioridade`); return {
+  'lead-venda': ctx => { const recebido = ctx && ctx.tipo === 'recebido', imoveis = q(`SELECT id,codigo,nome FROM imovel WHERE status!='vendido' ORDER BY prioridade`); return {
     titulo: 'Novo lead — comprador', salvar: 'salvarLeadVenda()',
     html: campo('fv-nome', 'Nome', inp('fv-nome', 'Nome do interessado', '', 'autocapitalize="words"')) +
           campo('fv-telefone', 'Telefone / WhatsApp', inp('fv-telefone', '(61) 90000-0000', 'tel', 'oninput="avisarRepetido(this)"') + '<div class="muted" id="fv-telefone-rep" aria-live="polite"></div>') + botaoContatos('fv-nome', 'fv-telefone') +
+          (recebido ? campo('fv-procura', 'O que procura', `<textarea id="fv-procura" rows="3" oninput="previaInteresse(this, 'fv-procura-previa')" placeholder="Ex.: casa térrea 3 quartos até 1 milhão, com vaga">${esc(ctx.procura)}</textarea>`) +
+            `<div id="fv-procura-previa" style="margin:0 0 var(--s3);line-height:2"></div>
+             <p class="muted" style="font-size:var(--t-sm)">A mensagem inteira fica como nota do lead.</p>` : '') +
           campo('fv-tipo', 'Interesse', inp('fv-tipo', 'Casa, apartamento, galpão...')) +
           campo('fv-imovel', 'Imóvel de interesse', selDados('fv-imovel', imoveis, nomeImovel, '(nenhum ainda)')) +
           `<details class="fold"><summary>${ico('chevron', 'ic-sm')}mais detalhes</summary>` +
           campo('fv-bairro', 'Bairro de interesse', inp('fv-bairro', 'Ex.: Bela Vista', '', 'list="dl-bairros"')) +
           campo('fv-orcamento', 'Faixa de orçamento', inp('fv-orcamento', 'Ex.: até R$ 1,2 mi')) +
           campo('fv-canal', 'Canal', `<select id="fv-canal">${opcoesCanalHTML('')}</select>`) +
-          `</details>`
+          `</details>`,
+    depois: () => { if (recebido) { avisarRepetido(document.getElementById('fv-telefone')); previaInteresse(document.getElementById('fv-procura'), 'fv-procura-previa'); } }
   }; },
   'lead-captacao': () => ({
     titulo: 'Novo lead — captação', salvar: 'salvarLeadCaptacao()',
@@ -3055,6 +3059,7 @@ function openForm(tipo, ctx) {
       }
     }
     if (tipo === 'lead-venda' && ctx.tipo === 'imovel') setV('fv-imovel', ctx.id);
+    if (tipo === 'lead-venda' && ctx.tipo === 'recebido') setV('fv-telefone', ctx.tel);
   }
   // pré-preenche o telefone com um dos números de teste, alternando a cada abertura —
   // só enquanto o app está no exemplo. Depois de "Começar com meus dados" o campo nasce
@@ -3062,7 +3067,7 @@ function openForm(tipo, ctx) {
   const tel = document.querySelector('#sheet-body input[type="tel"]');
   let comDadosReais = false;
   try { comDadosReais = !!localStorage.getItem('onboarding:feito'); } catch (e) { /* ok */ }
-  if (tel && !tel.value && !comDadosReais) tel.value = nextTestPhone();
+  if (tel && !tel.value && !comDadosReais && !(ctx && ctx.tipo === 'recebido')) tel.value = nextTestPhone();   // mensagem de cliente não ganha número de teste
   window.__confOk = null;
   if (cfg.depois) cfg.depois();
   // o rascunho compara com o formulário já com os padrões, o contexto e o telefone de teste
@@ -3141,11 +3146,14 @@ function salvarLeadVenda() {
   if (!nome) return erroCampo('fv-nome', 'Precisa do nome pra salvar.');
   const id = insertAndGetId(`INSERT INTO lead (nome,telefone,tipo_interesse,imovel_id,bairro_interesse,orcamento,canal_origem,estagio,classificacao) VALUES (?,?,?,?,?,?,?,'novo','a qualificar')`,
     [nome, val('fv-telefone'), val('fv-tipo'), val('fv-imovel') || null, val('fv-bairro'), val('fv-orcamento'), val('fv-canal')]);
+  // lead que nasceu de uma mensagem compartilhada: o que ela diz vai para a ficha (2026-12-27)
+  const veio = document.getElementById('fv-procura') && window.__recebido;
+  if (veio) { if (val('fv-procura')) gravarInteresse(id, val('fv-procura')); guardarRecebido('lead', id); }
   vibrar();
   limparRascunho();
   closeSheet();
   crFilter = 'novo'; renderCR(); renderHJ();
-  showToast('Lead salvo.', { label: 'Abrir', fn: () => openDetail('lead', id) });
+  showToast(veio ? 'Lead salvo, com a mensagem.' : 'Lead salvo.', { label: 'Abrir', fn: () => openDetail('lead', id) });
 }
 function salvarLeadCaptacao() {
   const nome = val('fc-nome');
@@ -8127,10 +8135,76 @@ function valorBusca(n, u) {
   if (/^(milhao|milhoes|mi|mm)$/.test(u || '')) return n * 1e6;
   return n <= 50 ? n * 1e6 : n < 1e4 ? n * 1e3 : n;
 }
+// ---------- lugar recusado (2026-12-27) ----------
+// "não quero o bairro tal, quero o outro" buscava nos dois. Só a posição na frase decide, por regra
+// fixa, e a frase aqui guarda a vírgula (normBusca tira): "o bairro tal não, o outro" depende dela.
+// A mesma regra está no AÍ! Imóveis (nucleo/interpretador/recusa.ts), com as mesmas frases de teste.
+function normFrase(s) { return ' ' + String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\n+/g, ' ; ').replace(/["()]/g, ' ').replace(/\s+/g, ' ').trim() + ' '; }
+const RECUSA_LIGA = '(?:(?:mais|ser|seja|fique|morar|ficar|ir|que|e|nada|imovel|lugar|bairro|regiao|o|a|os|as|em|no|na|nos|nas|de|do|da|pra|para|pro)\\s+){0,4}$';
+const RECUSA_ANTES = new RegExp('\\b(?:nao (?:quero|quer|queria|gosto|gosta|curto|gostaria|pode|serve|aceito|aceita|considero|me mostr[ae])|nem|exceto|fora|tirando|sem|nada|evitar|evito|evite|odeio|detesto|tir[ae]|remov[ae]|exclu[ia])\\s+' + RECUSA_LIGA);
+const RECUSA_NAO = new RegExp('\\bnao\\s+' + RECUSA_LIGA), RECUSA_PERGUNTA = new RegExp('\\b(?:se|por que|porque|pq)\\s+nao\\s+' + RECUSA_LIGA);
+// "3 mil ou menos no bairro tal" fala de preço: com "no", só vale depois de "qualquer" ou "todos"
+const RECUSA_MENOS = /(?:^|(\S+)\s+)menos\s+(?:(?:o|a|os|as|bairro|regiao)\s+){0,2}$/;
+const RECUSA_MENOS_EM = /\b(?:qualquer|tod[oa]s?|tudo)\b[^.;]*\bmenos\s+(?:(?:em|no|na|nos|nas|o|a)\s+){1,2}$/;
+const RECUSA_QUANTIDADE = ['ou', 'pelo', 'ao', 'por', 'muito', 'pagar', 'gastar', 'custa', 'custe', 'custar', 'pouco'];
+const RECUSA_LONGE = /((?:\S+\s+){0,3})longe\s+(?:de|do|da|dos|das)\s+$/;
+const RECUSA_DEPOIS = /^\s+(?:nao(?:\s+(?:quero|quer|serve|pode|da|gosto|gosta|rola|interessa))?|nem pensar|de jeito nenhum)\s*(?:[,.;!]|$|mas\b)/;
+const RECUSA_LISTA = /^\s*(?:,\s*)?(?:(e|nem|ou)\s+)?(?:(?:em|no|na|o|a|de|do|da)\s+)?$/;
+// onde a recusa começa no texto que vem antes do lugar; -1 = não é recusa
+function inicioDaRecusa(antes) {
+  const r = RECUSA_ANTES.exec(antes); if (r) return r.index;
+  const nao = RECUSA_NAO.exec(antes); if (nao && !RECUSA_PERGUNTA.test(antes)) return nao.index;
+  const menos = RECUSA_MENOS.exec(antes);
+  if ((menos && !RECUSA_QUANTIDADE.includes(menos[1] || '')) || RECUSA_MENOS_EM.test(antes)) return antes.lastIndexOf('menos');
+  const longe = RECUSA_LONGE.exec(antes);
+  return longe && !/\b(?:nao|nem|sem)\b/.test(longe[1]) ? antes.lastIndexOf('longe') : -1;
+}
+// devolve os nomes recusados e a frase sem eles, para o resto da leitura não os ver
+function lerRecusados(texto, lugares) {
+  let t = normFrase(texto);
+  const m = [], fora = [];
+  lugares.forEach(nome => {
+    const n = normBusca(nome).trim(); if (n.length < 3) return;
+    for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1))
+      if (!/[a-z0-9]/.test(t[i - 1] || ' ') && !/[a-z0-9]/.test(t[i + n.length] || ' ') && m.every(x => i + n.length <= x.i || i >= x.i + x.n)) m.push({ i, n: n.length, nome });
+  });
+  m.sort((a, b) => a.i - b.i);
+  const entre = k => RECUSA_LISTA.exec(t.slice(m[k - 1].i + m[k - 1].n, m[k].i));
+  // "A, B e C" é uma lista só; "A, B" não diz se o segundo também sai
+  const segueLista = k => {
+    const s = entre(k); if (!s) return false; if (s[1]) return true;
+    for (let j = k + 1; j < m.length; j++) { const x = entre(j); if (!x || x[1] === 'ou') return false; if (x[1]) return true; }
+    return false;
+  };
+  let anterior = false;
+  const cortes = [];
+  m.forEach((x, k) => {
+    const ini = inicioDaRecusa(t.slice(0, x.i));
+    anterior = ini >= 0 || RECUSA_DEPOIS.test(t.slice(x.i + x.n)) || (anterior && segueLista(k));
+    if (!anterior) return;
+    if (!fora.includes(x.nome)) fora.push(x.nome);
+    cortes.push([ini >= 0 ? ini : x.i, x.i + x.n]);
+  });
+  cortes.reverse().forEach(([de, ate]) => { t = t.slice(0, de) + ' , ' + t.slice(ate); });
+  return { fora, resto: t };
+}
+const recusasLidas = new Map();   // cada lead é comparado com cada imóvel: lê uma vez por texto e lugar
+function recusaLugar(texto, nome) {
+  if (!texto || !nome || !normBusca(texto).includes(normBusca(nome))) return false;
+  const k = texto + '|' + nome;
+  if (!recusasLidas.has(k)) recusasLidas.set(k, lerRecusados(texto, [nome]).fora.length > 0);
+  return recusasLidas.get(k);
+}
 function lerBuscaImovel(texto) {
-  let t = normBusca(texto);
+  // bairro ou cidade: os que existem no estoque, nome inteiro, o mais longo primeiro
+  const lugares = [...new Set(q('SELECT bairro AS n FROM imovel WHERE bairro IS NOT NULL UNION SELECT cidade FROM imovel WHERE cidade IS NOT NULL').map(r => r.n).filter(Boolean))]
+    .sort((a, b) => b.length - a.length);
+  // recusado que não está no estoque também sai: o link dos portais conhece mais lugares que a carteira
+  const conhecidos = lugares.map(l => normBusca(l));
+  const recusados = lerRecusados(texto, lugares.concat(PORTAIS_LUGARES.map(l => l[1]).filter(l => !conhecidos.includes(normBusca(l)))).sort((a, b) => b.length - a.length));
+  let t = normBusca(recusados.resto);
   const f = { tipo: null, quartosMin: null, suitesMin: null, vagasMin: null, banheirosMin: null, areaMin: null, areaMax: null,
-              precoMin: null, precoMax: null, bairros: [], sol: null, extras: [], sobra: [], perto: null };
+              precoMin: null, precoMax: null, bairros: [], bairrosFora: recusados.fora, sol: null, extras: [], sobra: [], perto: null };
   const tira = re => { const m = t.match(re); if (m) t = t.replace(re, ' '); return m; };
   const MIN = '(?:(pelo menos|no minimo|minimo|a partir de|acima de|mais de)\\s)?';
   let m;
@@ -8179,9 +8253,6 @@ function lerBuscaImovel(texto) {
   BUSCA_EXTRAS.forEach(x => { if (t.includes(' ' + x + ' ')) { f.extras.push(x); t = t.replace(' ' + x + ' ', ' '); } });
   // tipo
   for (const [nome, re] of BUSCA_TIPOS) if (re.test(t)) { f.tipo = nome; t = t.replace(new RegExp(re.source, 'g'), ' '); break; }
-  // bairro ou cidade: os que existem no estoque, nome inteiro
-  const lugares = [...new Set(q('SELECT bairro AS n FROM imovel WHERE bairro IS NOT NULL UNION SELECT cidade FROM imovel WHERE cidade IS NOT NULL').map(r => r.n).filter(Boolean))]
-    .sort((a, b) => b.length - a.length);
   lugares.forEach(l => { const n = normBusca(l); if (n.trim().length >= 3 && t.includes(n)) { f.bairros.push(l); t = t.replace(n, ' '); } });
   f.sobra = t.split(/\s+/).filter(w => w.length >= 3 && !BUSCA_PARADAS.has(w) && !/^\d/.test(w));
   return f;
@@ -8197,6 +8268,7 @@ function rotulosBusca(f) {
   if (f.areaMin && f.areaMax) r.push(m2(f.areaMin) + ' a ' + m2(f.areaMax)); else if (f.areaMin) r.push('a partir de ' + m2(f.areaMin)); else if (f.areaMax) r.push('até ' + m2(f.areaMax));
   if (f.precoMin && f.precoMax) r.push(fmtBRL(f.precoMin) + ' a ' + fmtBRL(f.precoMax)); else if (f.precoMax) r.push('até ' + fmtBRL(f.precoMax)); else if (f.precoMin) r.push('a partir de ' + fmtBRL(f.precoMin));
   f.bairros.forEach(b => r.push(b));
+  f.bairrosFora.forEach(b => r.push('sem ' + b));
   if (f.sol) r.push('sol ' + (f.sol === 'Nascente' ? 'da manhã' : 'da tarde'));
   f.extras.forEach(x => r.push(rotuloExtra(x)));
   if (f.perto) r.push('até ' + String(f.perto.raioKm).replace('.', ',') + ' km ' + (f.perto.tipo === 'mim' ? 'de você' : 'do ' + f.perto.codigo));
@@ -8234,8 +8306,9 @@ function filtrarImoveis(f, opts) {
     if (!num(im.banheiros, f.banheirosMin, null, 'banheiros')) return;
     if (!num(im.area_util != null ? im.area_util : im.area_total, f.areaMin, f.areaMax, 'área')) return;
     if (!num(im.valor, f.precoMin, f.precoMax, 'preço')) return;
+    const onde = normBusca([im.bairro, im.cidade, im.endereco].filter(Boolean).join(' '));
+    if (f.bairrosFora.some(b => onde.includes(normBusca(b)))) return;
     if (f.bairros.length) {
-      const onde = normBusca([im.bairro, im.cidade, im.endereco].filter(Boolean).join(' '));
       if (onde.trim() === '') conferir.push('bairro'); else if (!f.bairros.some(b => onde.includes(normBusca(b)))) return;
     }
     if (f.sol) { if (!im.posicao_sol) conferir.push('sol'); else if (normBusca(im.posicao_sol).trim() !== normBusca(f.sol).trim()) return; }
@@ -8359,6 +8432,8 @@ function pontuarMatch(lead, imovel) {
   if (lead.tipo_interesse && imovel.tipo) {
     criterios.push({ k: 'tipo', hit: normaliza(lead.tipo_interesse) === normaliza(imovel.tipo), peso: MATCH_PESOS.tipo });
   }
+  // o cliente disse que não quer este lugar: nada mais compensa
+  if ([imovel.bairro, imovel.cidade].some(l => recusaLugar(lead.busca_interesse, l))) return { score: 0, criterios: criterios.concat({ k: 'lugar que não quer', hit: false, peso: 0 }) };
   const f = medidasProcuradas(lead.busca_interesse);
   const medida = (k, tem, min, max) => {
     if ((min == null && max == null) || tem == null || tem === '') return 0;
@@ -8427,7 +8502,7 @@ function linksPortais(f) {
     const n = f.quartosMin, comQ = !!n && p.quartos(n, f.tipo), comP = !!f.precoMax && !!p.precoMax;
     const leva = [simples ? f.tipo : '', lugar ? lugar[1] : 'Brasília', comQ ? plural(n, 'quarto', 'quartos') + (p.ouMais ? ' ou mais' : '') : '', comP ? 'até ' + fmtBRL(f.precoMax) : ''].filter(Boolean);
     const resto = Object.assign({}, f, { tipo: simples ? null : f.tipo, quartosMin: comQ ? null : n, precoMax: comP ? null : f.precoMax, perto: null,
-      bairros: achados.slice(1).map(x => x[1]).concat(outros) });
+      bairros: achados.slice(1).map(x => x[1]).concat(outros), bairrosFora: lugar ? [] : f.bairrosFora });
     return { nome: p.nome, url: p.url(f.tipo, slug, comQ ? n : 0) + (comP ? p.precoMax(Math.round(f.precoMax)) : ''), leva, falta: rotulosBusca(resto) };
   });
 }
@@ -8599,9 +8674,9 @@ function compativeisDoLeadHTML(l) {
   return compativeisHTML('Imóveis compatíveis', matchLeadParaImoveis(l.id).filter(m => m.score >= 40 && m.imovel.id !== l.imovel_id && !ehAmostraMercado(m.imovel)),
     m => linhaCompativelHTML(objLink('imovel', m.imovel.id, nomeImovel(m.imovel)), [fmtBRL(m.imovel.valor), m.imovel.bairro, medidasDoImovel(m.imovel)].filter(Boolean).join(' · '), m));
 }
-function previaInteresse(el) {
+function previaInteresse(el, alvo) {
   const f = lerBuscaImovel(el.value), rot = rotulosBusca(f);
-  document.getElementById('fq-previa').innerHTML = rot.length
+  document.getElementById(alvo || 'fq-previa').innerHTML = rot.length
     ? `<span class="muted">Entendi:</span> ${rot.map(x => `<span class="chip on">${esc(x)}</span>`).join(' ')}${f.sobra.length ? `<br><span class="muted">Não usei: ${esc(f.sobra.join(', '))}</span>` : ''}`
     : (el.value.trim() ? '<span class="muted">Ainda não reconheci critério.</span>' : '');
 }
@@ -8799,8 +8874,9 @@ function reduzirImagem(arquivo, max, qualidade) {
     img.src = url;
   });
 }
+const TELEFONE_NO_TEXTO = /(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[\s.-]?\d{4}/;
 function extrairTelefone(t) {
-  const m = String(t || '').match(/(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[\s.-]?\d{4}/);
+  const m = String(t || '').match(TELEFONE_NO_TEXTO);
   return m ? m[0].trim() : '';
 }
 // A ficha de parceria chega como arquivo (.json ou .txt) ou, em alguns celulares, com o conteúdo
@@ -8832,20 +8908,40 @@ async function receberCompartilhado() {
   if (!texto && !fotos.length) return showToastErr(ilegivel ? 'Não consegui ler este arquivo. O app recebe foto, texto e ficha de parceria.' : 'Nada chegou do compartilhamento.');
   const tel = extrairTelefone(texto);
   window.__recebido = { texto, fotos, tel };
+  const conhecidos = tel ? pessoasDoTelefone(tel) : [];
   openSheet(`
     <h2 class="sheet__title" id="sheet-title">Recebido</h2>
     ${texto ? `<div class="card card--sunken"><p style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">${esc(texto.slice(0, 600))}</p></div>` : ''}
     ${fotos.length ? `<div class="fotos-grade">${fotos.map(f => `<img src="${f}" alt="Foto recebida">`).join('')}</div>` : ''}
-    ${tel ? `<button class="btn btn--primary btn--block" onclick="recebidoVirarLead()">${ico('leads')}Criar lead com ${esc(tel)}</button>` : ''}
+    ${conhecidos.map(c => `<button class="btn btn--primary btn--block" style="margin-bottom:var(--s2)" onclick="recebidoNaPessoa('${c.tipo}', ${c.id})">${ico('teclado')}Guardar na ficha de ${esc(c.nome)}</button>`).join('')}
+    ${texto || tel ? `<button class="btn ${conhecidos.length ? '' : 'btn--primary '}btn--block" onclick="recebidoVirarLead()">${ico('leads')}Criar lead ${tel ? 'com ' + esc(tel) : 'com esta mensagem'}</button>` : ''}
     <button class="btn btn--block" style="margin-top:var(--s2)" onclick="recebidoVirarNota()">${ico('teclado')}Salvar como nota</button>
     ${fotos.length ? `<button class="btn btn--block" style="margin-top:var(--s2)" onclick="recebidoVirarArquivos()">${ico('pasta')}Salvar ${plural(fotos.length, 'foto', 'fotos')} em Arquivos</button>` : ''}
     <button class="btn btn--block sheet__close" onclick="closeSheet()">Descartar</button>`, { foco: false });
 }
 function recebidoVirarLead() {
   const r = window.__recebido; if (!r) return;
-  closeSheet(); openForm('lead-venda');
-  const t = document.getElementById('fv-telefone');
-  if (t) { t.value = r.tel; t.dispatchEvent(new Event('input', { bubbles: true })); }
+  // sem telefone nem link: este texto vai para o dossiê, que se copia para fora do app.
+  // Mensagem comprida fica só na nota; a ficha do lead sugere os critérios que achar nela.
+  const limpo = r.texto.replace(new RegExp(TELEFONE_NO_TEXTO.source, 'g'), ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[ \t]+/g, ' ').trim();
+  const procura = limpo.length <= 600 && buscaEntendeu(lerBuscaImovel(limpo)) ? limpo : '';
+  closeSheet(); openForm('lead-venda', { tipo: 'recebido', id: (foneChave(r.tel).fim || 'sem-telefone') + '-' + r.texto.length, tel: r.tel, procura });   // outra mensagem, outro rascunho
+}
+// A mensagem inteira vira nota da pessoa; foto além da primeira entra em nota própria.
+function guardarRecebido(tipo, id) {
+  const r = window.__recebido; if (!r) return;
+  const nota = (texto, foto) => run(`INSERT INTO nota (modo,contexto,referencia,texto,imagem_base64,hora,${COLUNA_PESSOA[tipo]}) VALUES ('texto',?,'Mensagem recebida',?,?,?,?)`,
+    [tipo, texto, foto ? guardarMidia(foto) : null, horaAgora(), id]);
+  nota(r.texto || '(foto recebida)', r.fotos[0]);
+  r.fotos.slice(1).forEach(f => nota('(foto recebida)', f));
+  window.__recebido = null;
+  renderNT();
+}
+function recebidoNaPessoa(tipo, id) {
+  if (!window.__recebido) return;
+  guardarRecebido(tipo, id);
+  vibrar(); closeSheet(); openDetail(tipo, id);
+  showToast('Mensagem guardada na ficha.');
 }
 function recebidoVirarNota() {
   const r = window.__recebido; if (!r) return;
