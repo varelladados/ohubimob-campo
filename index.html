@@ -5036,7 +5036,7 @@ function linhaCampo(k, v) {
 }
 function acoesContato(tel, pessoa) {
   const t = esc(tel || ''), p = esc(pessoa || ''), m = naoContatar(tel, pessoa), eu = parsePessoa(pessoa);
-  const reps = pessoasDoTelefone(tel, pessoa), rep = reps.length ? `<p class="muted" style="margin:var(--s2) 0 0" data-repetido>Mesmo telefone em ${reps.map(linkPessoa).join(', ')}.</p>` : '';
+  const reps = pessoasDoTelefone(tel, pessoa), rep = reps.length ? `<p class="muted" style="margin:var(--s2) 0 0" data-repetido>Mesmo telefone em ${reps.map(linkPessoa).join(', ')}.</p>${eu ? juntarBotoesHTML(eu.tipo, eu.id, reps) : ''}` : '';
   if (m) {
     const dela = eu && m.tipo === eu.tipo && m.id === eu.id;
     return `<p style="margin:var(--s3) 0 0" data-nao-contatar><span class="pill warn">não contatar</span> ${dela ? 'desde ' + esc(fmtDataCurta(localDateOf(m.em))) + '.' : 'pelo telefone, marcado em ' + linkPessoa(m) + '.'}
@@ -5050,6 +5050,7 @@ function acoesContato(tel, pessoa) {
 }
 // ---------- não contatar e telefone repetido (2026-12-19; a regra mora no núcleo) ----------
 const linkPessoa = p => p.lixeira ? esc(p.nome || 'sem nome') + ' (na lixeira)' : objLink(p.tipo, p.id, (p.nome || 'sem nome') + ' (' + NOME_TIPO_PESSOA[p.tipo] + ')');
+function irParaFicha(tipo, id) { openDetail(tipo, id); }   // o núcleo chama depois de juntar duas fichas
 function alternarNaoContatar(tipo, id, sim) {
   const r = q(`SELECT nome, nao_contatar_em em FROM ${TABELA_PESSOA[tipo]} WHERE id=?`, [id])[0]; if (!r) return;
   const gravar = quando => { marcarNaoContatar(tipo, id, quando); renderAll(); if (folhaAtual && folhaAtual.chave === tipo + ':' + id) openDetail(tipo, id); };
@@ -5174,7 +5175,7 @@ function detailImovelHTML(id) {
     ${blocoAnuncioHTML(im)}
 
     <h3 class="blk-title">Comparáveis na carteira</h3>
-    ${cmaHTML(cmaDe(id))}
+    ${cmaHTML(cmaDe(id))}${sinaisPrecoHTML(id)}
 
     <h3 class="blk-title">Documentos da venda · ${chk.feitos} de ${chk.total}</h3>
     ${checklistHTML(id, chk)}
@@ -7464,6 +7465,115 @@ function apagarPessoaDeVezBanco(tipo, id) {
       .forEach(k => localStorage.removeItem(k));
   } catch (e) { /* sem storage */ }
 }
+// ---------- juntar duas fichas da mesma pessoa (2026-12-26) ----------
+// O corretor escolhe qual ficha fica; nada se junta sozinho. Só fichas do mesmo tipo. O que estava em
+// branco na que fica é preenchido com a outra; o que as duas dizem diferente vira uma nota, para nada
+// se perder. Contatos, notas, visitas, propostas e o resto passam para a que fica.
+const JUNTAR_ROTULO = { nome: 'Nome', telefone: 'Telefone', email: 'E-mail', tipo: 'Tipo', observacoes: 'Observações', abordagem: 'Como abordar',
+  tipo_interesse: 'Tipo procurado', bairro_interesse: 'Bairro procurado', orcamento: 'Orçamento', busca_interesse: 'O que procura', canal_origem: 'Origem', estagio: 'Estágio',
+  classificacao: 'Classificação', padrao: 'Padrão', motivacao: 'Motivação', restricoes: 'Restrições', objecao: 'Objeção', proximo_passo: 'Próximo passo', spin_estagio: 'Etapa do roteiro',
+  imovel_id: 'Imóvel', endereco: 'Endereço', cep: 'CEP', tipo_imovel: 'Tipo do imóvel', motivo: 'Motivo', status: 'Situação', mensagem: 'Mensagem' };
+const JUNTAR_FORA = ['id', 'criado_em', 'nao_contatar_em', 'motivo_descarte', 'descartado_em', 'estagio_antes_descarte'];
+function juntarPlano(tipo, fica, sai) {
+  const tab = TABELA_PESSOA[tipo]; if (!tab || fica === sai) return null;
+  const a = q(`SELECT * FROM ${tab} WHERE id=?`, [fica])[0], b = q(`SELECT * FROM ${tab} WHERE id=?`, [sai])[0]; if (!a || !b) return null;
+  const vazio = v => v === null || v === undefined || String(v).trim() === '', igual = (x, y) => String(x).trim().toLowerCase() === String(y).trim().toLowerCase();
+  const mostra = (c, v) => c === 'imovel_id' ? nomeImovel(q('SELECT * FROM imovel WHERE id=?', [v])[0] || {}) || 'imóvel apagado' : c === 'estagio' ? (typeof STAGE_LABELS !== 'undefined' ? STAGE_LABELS : ESTAGIO_LABEL)[v] || String(v) : String(v);
+  const preenche = [], difere = [];
+  Object.keys(b).filter(c => !JUNTAR_FORA.includes(c) && !vazio(b[c])).forEach(c => {
+    if (vazio(a[c])) preenche.push([c, b[c]]);
+    else if (!(c === 'telefone' ? mesmoTelefone(a[c], b[c]) : igual(a[c], b[c]))) difere.push([JUNTAR_ROTULO[c] || c, mostra(c, b[c])]);
+  });
+  if (b.motivo_descarte && !a.motivo_descarte) difere.push(['Motivo do descarte', rotuloMotivoDescarte(b.motivo_descarte)]);
+  // quem pediu para não ser contatado continua assim, desde o primeiro pedido
+  if (b.nao_contatar_em && (!a.nao_contatar_em || b.nao_contatar_em < a.nao_contatar_em)) preenche.push(['nao_contatar_em', b.nao_contatar_em]);
+  // a que fica está fora do funil e a outra não: os retornos marcados cairiam numa ficha encerrada
+  const trava = tipo === 'lead' && a.estagio === 'descartado' && b.estagio !== 'descartado';
+  return { tipo, a, b, preenche, difere, trava };
+}
+function juntarListaHTML(p) {
+  const nomes = p.preenche.filter(([c]) => c !== 'nao_contatar_em').map(([c]) => (JUNTAR_ROTULO[c] || c).toLowerCase());
+  const c = pessoaDeVezContas(p.tipo, p.b.id), passam = pessoaDeVezLista(c).replace(/^a ficha(, | e )?/, '');
+  const tudo = [passam, c.visitas ? plural(c.visitas, 'visita', 'visitas') : ''].filter(Boolean).join(', mais ');
+  return linhaDeVez('<b>Passa para a ficha que fica:</b> ' + (tudo ? esc(tudo) : 'a outra não tem contato, nota nem visita') + '.')
+    + (nomes.length ? linhaDeVez('<b>Preenche o que está em branco:</b> ' + esc(listaE(nomes)) + '.') : '')
+    + (p.difere.length ? linhaDeVez('<b>Vira nota, porque as duas dizem diferente:</b> ' + esc(p.difere.map(([r, v]) => r.toLowerCase() + ' "' + v + '"').join('; ')) + '.') : '')
+    + (p.preenche.some(([c]) => c === 'nao_contatar_em') ? `<p style="margin:0 0 var(--s3)" data-marca-passa><span class="pill warn">não contatar</span> A marca passa para a ficha que fica.</p>` : '');
+}
+// O botão ao lado de "Mesmo telefone em…": só para ficha do mesmo tipo que não esteja na lixeira.
+function juntarBotoesHTML(tipo, id, reps) {
+  const outras = (reps || []).filter(r => r.tipo === tipo && !r.lixeira);
+  return outras.map(r => `<button type="button" class="btn small ghost btn--sm" style="margin-top:var(--s2)" data-juntar="${r.id}" onclick="juntarSheet('${tipo}',${id},${r.id})">Juntar com ${esc(r.nome || 'a outra ficha')}</button>`).join(' ');
+}
+function juntarSheet(tipo, fica, sai) {
+  const p = juntarPlano(tipo, fica, sai); if (!p) return showToastErr('Uma das duas fichas não existe mais.');
+  const [um, dois] = [p.a, p.b].sort((x, y) => x.id - y.id);
+  const opcao = r => { const c = pessoaDeVezContas(tipo, r.id), on = r.id === fica; return `<button type="button" class="chip${on ? ' on' : ''}" aria-pressed="${on}" data-fica="${r.id}" onclick="juntarSheet('${tipo}',${r.id},${r.id === um.id ? dois.id : um.id})">${esc(r.nome || 'sem nome')} · ${esc(plural(c.contatos, 'contato', 'contatos'))}</button>`; };
+  openSheet(`<h2 class="sheet__title" id="sheet-title">Juntar as duas fichas?</h2>
+    ${linhaDeVez('Só junte se for a mesma pessoa. Qual ficha fica?')}
+    <div class="chip-row chip-row--wrap" style="flex-wrap:wrap;margin-bottom:var(--s3)" role="group" aria-label="Qual ficha fica">${opcao(um)}${opcao(dois)}</div>
+    ${p.trava ? linhaDeVez('<b>Esta ficha está descartada e a outra não.</b> Escolha a outra para ficar, ou reabra esta antes.') : juntarListaHTML(p)}
+    <div class="btn-row"><button class="btn ghost btn--grow" onclick="closeSheet()">Cancelar</button>
+      <button class="btn btn--primary btn--grow" id="juntar-ok" ${p.trava ? 'disabled' : ''} onclick="juntarFichas('${tipo}',${fica},${sai})">Juntar</button></div>`, { foco: false });
+}
+function juntarFichas(tipo, fica, sai) {
+  let desfaz;
+  try { desfaz = juntarPessoasBanco(tipo, fica, sai); } catch (e) { return showToastErr('Não consegui juntar. Nada mudou: ' + (e.message || e)); }
+  if (!desfaz) return showToastErr('Não consegui juntar. Nada mudou.');
+  persist(); closeSheet(); renderAll(); irParaFicha(tipo, fica);
+  showToast('Fichas juntadas.', { label: 'Desfazer', fn: () => {
+    try { desfaz(); } catch (e) { return showToastErr('Não consegui desfazer: ' + (e.message || e)); }
+    persist(); renderAll(); irParaFicha(tipo, fica);
+  } });
+}
+// Junta no banco, tudo ou nada, e devolve a função que desfaz. Quem chama grava (persist) e redesenha.
+function juntarPessoasBanco(tipo, fica, sai) {
+  const p = juntarPlano(tipo, fica, sai); if (!p || p.trava) return null;
+  const tab = TABELA_PESSOA[tipo], col = COLUNA_PESSOA[tipo], volta = [];   // volta: o que desfazer, do último para o primeiro
+  const muda = (t, id, c, novo, antes) => { db.run(`UPDATE "${t}" SET ${c}=? WHERE id=?`, [novo, id]); volta.push(() => db.run(`UPDATE "${t}" SET ${c}=? WHERE id=?`, [antes, id])); };
+  const junto = fn => { try { db.run('BEGIN'); fn(); db.run('COMMIT'); } catch (e) { try { db.run('ROLLBACK'); } catch (_) { /* ok */ } throw e; } };
+  junto(() => {
+    q("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").map(x => x.name).forEach(t => {
+      const cols = q(`PRAGMA table_info("${t}")`).map(c => c.name); if (!cols.includes('id')) return;
+      if (cols.includes(col)) q(`SELECT id FROM "${t}" WHERE ${col}=?`, [sai]).forEach(r => muda(t, r.id, col, fica, sai));
+      if (cols.includes('pessoa_tipo') && cols.includes('pessoa_id')) q(`SELECT * FROM "${t}" WHERE pessoa_tipo=? AND pessoa_id=?`, [tipo, sai]).forEach(r => {
+        // as duas marcadas no mesmo compromisso: fica uma só
+        if (t === 'agenda_pessoa' && q('SELECT id FROM agenda_pessoa WHERE item_tipo=? AND item_id=? AND pessoa_tipo=? AND pessoa_id=?', [r.item_tipo, r.item_id, tipo, fica]).length) {
+          db.run('DELETE FROM agenda_pessoa WHERE id=?', [r.id]); volta.push(() => inserirLinha('agenda_pessoa', r));
+        } else muda(t, r.id, 'pessoa_id', fica, sai);
+      });
+    });
+    // o que está na lixeira e é da ficha que sai volta para a que fica
+    q('SELECT id, dados FROM lixeira').forEach(l => {
+      let d; try { d = JSON.parse(l.dados); } catch (e) { return; }
+      let mexeu = false;
+      [d.row || {}].concat((d.filhos || []).flatMap(f => f[1])).forEach(r => {
+        if (r[col] === sai) { r[col] = fica; mexeu = true; }
+        if (r.pessoa_tipo === tipo && r.pessoa_id === sai) { r.pessoa_id = fica; mexeu = true; }
+      });
+      if (mexeu) muda('lixeira', l.id, 'dados', JSON.stringify(d), l.dados);
+    });
+    p.preenche.forEach(([c, v]) => muda(tab, fica, c, v, p.a[c]));
+    if (p.difere.length) {
+      db.run(`INSERT INTO nota (modo, contexto, referencia, texto, hora, criado_em, ${col}) VALUES ('texto', 'Fichas juntadas', ?, ?, ?, ?, ?)`,
+        [p.a.nome, 'Da ficha juntada: ' + p.difere.map(([r, v]) => r + ': ' + v).join('; '), horaAgora(), agoraISO(), fica]);
+      const nota = db.exec('SELECT last_insert_rowid() id')[0].values[0][0]; volta.push(() => db.run('DELETE FROM nota WHERE id=?', [nota]));
+    }
+    db.run(`DELETE FROM ${tab} WHERE id=?`, [sai]); volta.push(() => inserirLinha(tab, p.b));
+  });
+  // rascunho de nota ou contato que ficou aberto na ficha que sai: passa para a que fica, se lá não houver um
+  const chaves = [];
+  try {
+    Object.keys(localStorage).filter(k => k.startsWith('rascunho:v1:')).forEach(k => {
+      const nova = k.replace(new RegExp('([-:]' + tipo + '[-:])' + sai + '$'), '$1' + fica);
+      if (nova !== k && localStorage.getItem(nova) === null) { localStorage.setItem(nova, localStorage.getItem(k)); localStorage.removeItem(k); chaves.push([k, nova]); }
+    });
+  } catch (e) { /* sem storage */ }
+  return () => {
+    junto(() => volta.slice().reverse().forEach(f => f()));
+    try { chaves.forEach(([k, nova]) => { const v = localStorage.getItem(nova); if (v !== null) { localStorage.setItem(k, v); localStorage.removeItem(nova); } }); } catch (e) { /* sem storage */ }
+  };
+}
 // Como abordar esta pessoa: anotação do corretor, só para ele. Não entra em mensagem, anúncio,
 // proposta nem relatório; sai junto com a ficha quando ela é apagada.
 const AJUDA_ABORDAGEM = 'Ex.: prefere WhatsApp depois das 18h; não gosta de ligação';
@@ -7894,6 +8004,52 @@ function avisoIncorporacao(im) {
 }
 // rabo do aviso final de quem gera anúncio ou proposta
 function rabichoIncorporacao(im) { const f = faltaIncorporacao(im); return f ? ' Atenção: falta ' + f + '.' : ''; }
+// ---------- sinais de preço (2026-12-26) ----------
+// O que só o corretor tem: proposta que não foi aceita e gente que achou caro. Conta e frase por regra
+// fixa, sem modelo. É retrato da carteira, não avaliação: o app diz isso junto.
+const FALA_DE_PRECO = /\b(pre[çc]o|caros?|caras?(?! d[aeo]s? )|valor|acima do mercado|or[çc]amento)\b/i;
+function pctTexto(x) { const n = Math.abs(x * 100); return n < 0.95 ? 'menos de 1%' : (n < 10 ? String(Math.round(n * 10) / 10).replace('.', ',') : String(Math.round(n))) + '%'; }
+// "12% abaixo do pedido", "igual à média": `ref` vem com o artigo ("o pedido", "a média")
+function fraseDiferenca(valor, base, ref) {
+  if (!(valor > 0) || !(base > 0)) return '';
+  const d = valor / base - 1;
+  if (Math.abs(d) < 0.005) return 'igual ' + (ref.startsWith('a ') ? 'à' + ref.slice(1) : 'a' + ref);
+  return pctTexto(d) + (d > 0 ? ' acima d' : ' abaixo d') + ref;
+}
+function sinaisDePreco(imovelId) {
+  const im = q('SELECT * FROM imovel WHERE id=?', [imovelId])[0]; if (!im || ehAmostraMercado(im)) return null;
+  const ofertas = q("SELECT id, lead_id, valor, status FROM proposta WHERE imovel_id=? AND valor>0 AND status IN ('recusada','respondida','aceita') ORDER BY valor DESC", [imovelId]);
+  const naoAceitas = ofertas.filter(o => o.status !== 'aceita');   // 'respondida' é a que voltou com contraproposta
+  // quem achou caro: pessoa conta uma vez, mesmo que tenha dito na visita e no contato
+  const caro = new Set();
+  q('SELECT id, lead_id, objecao FROM visita WHERE imovel_id=?', [imovelId]).forEach(v => { if (FALA_DE_PRECO.test(v.objecao || '')) caro.add(v.lead_id ? 'l' + v.lead_id : 'v' + v.id); });
+  q('SELECT id, lead_id, sinais FROM interacao WHERE imovel_id=?', [imovelId]).forEach(i => { if (lerSinais(i.sinais).includes('preco_objecao')) caro.add(i.lead_id ? 'l' + i.lead_id : 'i' + i.id); });
+  q('SELECT id, objecao FROM lead WHERE imovel_id=?', [imovelId]).forEach(l => { if (FALA_DE_PRECO.test(l.objecao || '')) caro.add('l' + l.id); });
+  // ofertas em imóveis parecidos (mesmo tipo e bairro, com área), pelo m²
+  const parecidas = im.tipo && im.bairro ? q("SELECT p.valor, p.status, i.area_util FROM proposta p JOIN imovel i ON i.id=p.imovel_id WHERE i.id!=? AND i.tipo=? AND i.bairro=? AND i.area_util>0 AND p.valor>0 AND p.status IN ('recusada','respondida','aceita')", [imovelId, im.tipo, im.bairro]) : [];
+  const m2 = parecidas.map(o => o.valor / o.area_util);
+  return { im, naoAceitas, maior: naoAceitas.length ? naoAceitas[0].valor : null, aceita: (ofertas.find(o => o.status === 'aceita') || {}).valor || null, caro: caro.size, m2 };
+}
+function frasesDePreco(s) {
+  if (!s) return [];
+  const f = [], pedido = s.im.valor;
+  if (s.naoAceitas.length) f.push(plural(s.naoAceitas.length, 'proposta não aceita', 'propostas não aceitas') + (s.naoAceitas.length > 1 ? '; a maior, de ' : ', de ') + fmtBRL(s.maior) + (pedido > 0 ? ', ' + fraseDiferenca(s.maior, pedido, 'o pedido') : '') + '.');
+  if (s.aceita) f.push('Proposta aceita de ' + fmtBRL(s.aceita) + (pedido > 0 ? ', ' + fraseDiferenca(s.aceita, pedido, 'o pedido') : '') + '.');
+  if (s.caro) f.push(plural(s.caro, 'pessoa reclamou', 'pessoas reclamaram') + ' do preço.');
+  if (s.m2.length) f.push('Em imóveis do mesmo tipo e bairro, ' + (Math.min(...s.m2) === Math.max(...s.m2) ? 'houve proposta de ' + fmtBRL(s.m2[0]) : 'as propostas foram de ' + fmtBRL(Math.min(...s.m2)) + ' a ' + fmtBRL(Math.max(...s.m2))) + ' por m²'
+    + (pedido > 0 && s.im.area_util > 0 ? '; este pede ' + fmtBRL(pedido / s.im.area_util) : '') + '.');
+  return f;
+}
+function sinaisPrecoHTML(imovelId) {
+  const f = frasesDePreco(sinaisDePreco(imovelId)); if (!f.length) return '';
+  return `<div data-sinais-preco style="margin-top:var(--s3)"><b>O que já se ouviu de preço</b>${f.map(x => `<p style="margin:var(--s1) 0 0">${esc(x)}</p>`).join('')}
+    <p class="muted" style="margin:var(--s2) 0 0">Do que está registrado aqui. Não é avaliação.</p></div>`;
+}
+// Uma frase para a tabela de comparáveis: quanto o m² pedido fica da média deles.
+function fraseM2(valor, area, media, n) {
+  if (!(valor > 0) || !(area > 0) || !(media > 0) || !n) return '';
+  return 'O m² pedido está ' + fraseDiferenca(valor / area, media, 'a média') + ' de ' + plural(n, 'parecido', 'parecidos') + ' da carteira.';
+}
 function linkValido(u) { return /^https?:\/\/\S+\.\S+/i.test(String(u || '').trim()); }
 function qualidadeAnuncio(imovelId) {
   const im = q('SELECT * FROM imovel WHERE id=?', [imovelId])[0]; if (!im) return null;
@@ -8909,6 +9065,7 @@ function cmaHTML(c) {
     ${c.faixa ? `<div class="calc-sub"><span>Faixa</span><span>${fmtBRL(c.faixa[0])} – ${fmtBRL(c.faixa[1])}</span></div>` : ''}
     ${c.estimado ? `<div class="calc-sub"><span>Pelo m² médio</span><span>${fmtBRL(c.estimado)}</span></div>`
       : `<p class="muted" style="margin:var(--s2) 0 0">${c.ref.area_util ? 'Os comparáveis ainda não têm área útil.' : 'Preencha a área útil pra comparar pelo m².'}</p>`}
+    ${c.m2 ? `<p style="margin:var(--s2) 0 0" data-frase-m2>${esc(fraseM2(c.ref.valor, c.ref.area_util, c.m2, c.comps.filter(x => x.area_util > 0 && x.valor > 0).length))}</p>` : ''}
     <p class="muted" style="margin:var(--s2) 0 0">Compara com a sua carteira (mesmo tipo, sem vendidos), não com o mercado.</p>
   </div>`;
 }
